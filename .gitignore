@@ -13,3 +13,5 @@ next-env.d.ts
 storage/orders/
 out/m2/*/*/
 storage/scenes/
+storage/stories/
+out/pdf-*
