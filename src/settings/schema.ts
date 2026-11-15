@@ -22,6 +22,7 @@ export const ModelsSchema = z.object({
   visionJudge: z.string().default("gemini-3-flash-preview"),
   featureCard: z.string().default("gemini-3-flash-preview"),
   compare: z.array(z.string()).default(["gemini-3-pro-image", "gemini-3.1-flash-image"]),
+  maskSuggest: z.string().default("gemini-3-flash-preview"),
   ocr: z.array(z.string()).min(1).default(["gemini-3-flash-preview", "gemini-3.1-pro-preview"]),
   prices: z
     .record(z.string(), PriceSchema)
@@ -137,6 +138,11 @@ export const PromptsSchema = z.object({
     .string()
     .default(
       'Transcribe the text written in this image exactly as it appears, letter for letter and digit for digit, keeping capitalisation. Do not correct spelling and do not guess missing letters. Return JSON {"text": "..."}. If there is no readable text, return an empty string.',
+    ),
+  maskSuggestCharacter: z
+    .string()
+    .default(
+      "The red crosshair (also at x={x}, y={y} on a 0-1000 grid, x from the left edge, y from the top) marks one character. Trace the outline of THAT character's head as a closed polygon of 40 to 60 points, tightly following the silhouette: all hair including every tuft, both ears if visible, the face if visible, and the neck down to where the clothes collar begins. Exclude the clothes and every other character. Coordinates are normalised 0-1000.",
     ),
   retryHint: z.string().default("Fix these problems from the previous attempt: {problems}."),
   improvePrompt: z

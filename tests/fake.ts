@@ -4,13 +4,15 @@ import { limiter } from "../src/pipeline/studio";
 import type { InstanceCtx, Recorder, RenderRecord } from "../src/pipeline/render";
 import { M1SettingsSchema, type M1Settings } from "../src/settings/schema";
 
-export interface Call { kind: "image" | "judge" | "ocr" | "card"; model: string; prompt: string }
+export interface Call { kind: "image" | "judge" | "ocr" | "card" | "outline"; model: string; prompt: string }
 
 export interface Behavior {
   /** Called for each judge request, in order; return false to give a failing score. */
   judgePass: (n: number) => boolean;
   /** Called per OCR request (n counts all OCR calls); return the text the model "reads". */
   ocrText: (n: number, model: string) => string;
+  /** Polygon (0-1000 grid) returned for mask-outline requests. */
+  outline: { x: number; y: number }[];
 }
 
 const usage = { promptTokenCount: 200, candidatesTokenCount: 1120, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }] };
@@ -29,7 +31,7 @@ export async function fakeClient(b: Partial<Behavior> = {}): Promise<{ client: G
   };
   const calls: Call[] = [];
   let judgeN = 0, ocrN = 0;
-  const behavior: Behavior = { judgePass: () => true, ocrText: () => "OMAR 10", ...b };
+  const behavior: Behavior = { judgePass: () => true, ocrText: () => "OMAR 10", outline: [{ x: 400, y: 200 }, { x: 600, y: 200 }, { x: 600, y: 500 }, { x: 400, y: 500 }], ...b };
   const client = {
     models: {
       generateContent: async (req: { model: string; contents: { parts: { text?: string }[] }[]; config: { responseJsonSchema?: { properties?: Record<string, unknown> }; imageConfig?: { aspectRatio?: string } } }) => {
@@ -44,6 +46,10 @@ export async function fakeClient(b: Partial<Behavior> = {}): Promise<{ client: G
         if (props.length === 1 && props[0] === "text") {
           calls.push({ kind: "ocr", model: req.model, prompt });
           return { text: JSON.stringify({ text: behavior.ocrText(ocrN++, req.model) }), usageMetadata: { promptTokenCount: 300, candidatesTokenCount: 20 } };
+        }
+        if (props.includes("points")) {
+          calls.push({ kind: "outline", model: req.model, prompt });
+          return { text: JSON.stringify({ points: behavior.outline }), usageMetadata: { promptTokenCount: 800, candidatesTokenCount: 300 } };
         }
         if (props.includes("hairColor")) {
           calls.push({ kind: "card", model: req.model, prompt });

@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, SlidersHorizontal, Sparkles } from "lucide-react";
+import { Crosshair, FlaskConical, SlidersHorizontal, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -10,6 +10,7 @@ import { cn } from "./ui";
 
 const NAV = [
   { href: "/m1", label: "Experiment", icon: FlaskConical },
+  { href: "/tag", label: "Tag scenes", icon: Crosshair },
   { href: "/studio", label: "Image studio", icon: Sparkles },
   { href: "/settings", label: "Settings", icon: SlidersHorizontal },
 ];
@@ -49,7 +50,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-line bg-surface/90 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface/90 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="Main">
         {NAV.map((n) => (
           <Link key={n.href} href={n.href} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-semibold", active(n.href) ? "text-ink" : "text-mute")}>
             <n.icon className={cn("size-5", active(n.href) && "text-brand")} aria-hidden />
