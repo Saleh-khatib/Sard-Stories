@@ -152,7 +152,7 @@ export default function StudioPage() {
 
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
-          <Segmented id="studio-mode" value={opts.mode} onChange={(m) => set({ mode: m })} options={[{ value: "enhance", label: "Enhance / edit images", icon: Wand2 }, { value: "generate", label: "Generate", icon: Sparkles }]} />
+          <Segmented id="studio-mode" label="Mode" value={opts.mode} onChange={(m) => set({ mode: m })} options={[{ value: "enhance", label: "Enhance / edit images", icon: Wand2 }, { value: "generate", label: "Generate", icon: Sparkles }]} />
           <div className="ml-auto flex flex-wrap items-end gap-2">
             <Field label="Preset">
               <select className={select} value={presetId} onChange={(e) => loadPreset(e.target.value)}>

@@ -4,15 +4,13 @@ import { AlertTriangle, Check, CheckCircle2, EyeOff, MessageSquare, Plus, ScanFa
 import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Field, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
+import { castVar } from "@/lib/colors";
 
 type StoryRow = { id: string; name: string; detected: boolean; pages: number; heads: number };
 type Cast = { id: string; name: string; tag: string; parentId: string | null; ageYears: number | null; ageStage: string | null; notes: string | null };
 type Head = { id: string; page: number; cropUrl: string; castId: string | null; suggestedCastId: string | null; suggestedScore: number | null; ignored: boolean; note: string | null };
 type Detail = { story: { id: string; name: string; detected: boolean; tuned: boolean }; pages: { id: string; number: number }[]; cast: Cast[]; heads: Head[] };
 type Filter = "todo" | "suggested" | "tagged" | "ignored" | "all";
-
-// Categorical colours for cast members (data colours, not UI chrome).
-const PALETTE = ["#3b82f6", "#22c55e", "#a855f7", "#eab308", "#06b6d4", "#ec4899", "#f97316", "#14b8a6"];
 
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
@@ -80,7 +78,7 @@ export default function CastPage() {
   // A person and all their ages share one colour; heads are tagged to the age (or to the person when there are no ages).
   const colour = useMemo(() => {
     const m = new Map<string, string>();
-    persons.forEach((p, i) => { m.set(p.id, PALETTE[i % PALETTE.length]!); (d?.cast ?? []).filter((c) => c.parentId === p.id).forEach((k) => m.set(k.id, PALETTE[i % PALETTE.length]!)); });
+    persons.forEach((p, i) => { m.set(p.id, castVar(i)); (d?.cast ?? []).filter((c) => c.parentId === p.id).forEach((k) => m.set(k.id, castVar(i))); });
     return m;
   }, [persons, d]);
   const castName = (id: string | null) => d?.cast.find((c) => c.id === id)?.name ?? "";
@@ -218,7 +216,7 @@ export default function CastPage() {
 
           <div className="min-w-0">
             <Card className="mb-4 flex flex-wrap items-center gap-3">
-              <Segmented id="cast-filter" value={filter} onChange={setFilter} options={[
+              <Segmented id="cast-filter" label="Show heads" value={filter} onChange={setFilter} options={[
                 { value: "todo", label: `To do ${counts.todo}` }, { value: "suggested", label: `Suggested ${counts.suggested}` },
                 { value: "tagged", label: `Tagged ${counts.tagged}` }, { value: "ignored", label: `Ignored ${counts.ignored}` }, { value: "all", label: `All ${counts.all}` }]} />
               <div className="ml-auto flex flex-wrap gap-2">
@@ -248,7 +246,7 @@ export default function CastPage() {
                   return (
                     <li key={h.id}>
                       <button onClick={() => toggle(h.id)} aria-pressed={on} aria-label={`Page ${h.page} head${h.castId ? `, tagged ${castName(h.castId)}` : h.suggestedCastId ? `, suggested ${castName(h.suggestedCastId)}` : ""}`}
-                        className={cn("relative block w-full overflow-hidden rounded-2xl bg-soft p-1 text-left", on && "outline-3 outline-accent")}
+                        className={cn("relative block w-full overflow-hidden rounded-2xl bg-stage p-1 text-left", on && "outline-3 outline-accent")}
                         style={c ? { border: `3px ${h.castId ? "solid" : "dashed"} ${colour.get(c)}` } : { border: "3px solid transparent" }}>
                         <img src={h.cropUrl} alt="" loading="lazy" decoding="async" width={160} height={160} className={cn("aspect-square w-full rounded-xl object-contain", h.ignored && "opacity-35")} />
                         <span className="mt-1 flex items-center justify-between gap-1 px-1 text-xs font-medium"><span>p{h.page}</span>{h.castId ? <span className="truncate">{castName(h.castId)}</span> : h.suggestedCastId ? <span className="truncate text-mute">{castName(h.suggestedCastId)}? {Math.round((h.suggestedScore ?? 0) * 100)}%</span> : h.ignored ? <span className="text-mute">ignored</span> : null}</span>

@@ -1,16 +1,20 @@
 "use client";
 
 import { motion, type HTMLMotionProps, type Variants } from "motion/react";
-import { Loader2, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Check as CheckIcon, CheckCircle2, Info, Loader2, X, XCircle, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { SPRING, panelSlide, press, tween } from "@/lib/motion";
 
 export const cn = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).join(" ");
 
-const EASE = [0.22, 1, 0.36, 1] as const;
-export const stagger: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.06 } } };
-export const rise: Variants = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0, transition: { duration: 0.32, ease: EASE } } };
+export const stagger: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.04 } } };
+export const rise: Variants = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: tween("base") } };
 
-// One button pair: a solid primary and an outlined secondary. Ghost (text) and danger are for quiet and destructive actions only.
+/*
+ * Sizing: 44px on phones and touch screens, compact on a desktop with a mouse (md + pointer-fine).
+ * Hierarchy: one `primary` per region (the action that moves the work on). `secondary` for the other real actions,
+ * `ghost` for quiet ones (clear, cancel, select all), `danger` for destructive ones.
+ */
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<Variant, string> = {
   primary: "bg-brand text-on-brand hover:bg-brand-hover",
@@ -18,16 +22,18 @@ const VARIANTS: Record<Variant, string> = {
   ghost: "text-ink hover:bg-soft",
   danger: "border border-bad/60 text-bad hover:bg-bad/10",
 };
-// 44px tall on a phone for every size.
-const SIZES = { sm: "h-11 px-4 text-sm md:h-10", md: "h-11 px-5 text-sm", lg: "h-12 px-6 text-base" };
+const SIZES = {
+  sm: "h-11 px-4 text-sm md:pointer-fine:h-9 md:pointer-fine:px-3",
+  md: "h-11 px-5 text-sm md:pointer-fine:h-10",
+  lg: "h-12 px-6 text-base",
+};
 
 export function Button({ variant = "primary", size = "md", loading, icon: Icon, className, children, disabled, ...rest }: HTMLMotionProps<"button"> & { variant?: Variant; size?: keyof typeof SIZES; loading?: boolean; icon?: LucideIcon; children?: ReactNode }) {
   const off = disabled || loading;
   return (
     <motion.button
-      whileHover={off ? undefined : { y: -1 }}
-      whileTap={off ? undefined : { scale: 0.98 }}
-      transition={{ type: "spring", stiffness: 500, damping: 30 }}
+      whileTap={off ? undefined : press.whileTap}
+      transition={press.transition}
       disabled={off}
       className={cn("inline-flex select-none items-center justify-center gap-2 rounded-xl font-medium transition-colors disabled:pointer-events-none disabled:opacity-45", SIZES[size], VARIANTS[variant], className)}
       {...rest}
@@ -38,6 +44,34 @@ export function Button({ variant = "primary", size = "md", loading, icon: Icon, 
   );
 }
 
+/** A square icon-only button. The label is required: it names the button and shows as a tooltip, with its shortcut. */
+export function IconButton({ icon: Icon, label, shortcut, active, className, ...rest }: Omit<HTMLMotionProps<"button">, "children"> & { icon: LucideIcon; label: string; shortcut?: string; active?: boolean }) {
+  return (
+    <motion.button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
+      title={shortcut ? `${label} (${shortcut})` : label}
+      aria-keyshortcuts={shortcut}
+      whileTap={rest.disabled ? undefined : press.whileTap}
+      transition={press.transition}
+      className={cn("grid size-11 shrink-0 place-items-center rounded-xl transition-colors disabled:pointer-events-none disabled:opacity-45 md:pointer-fine:size-9", active ? "bg-soft text-ink" : "text-mute hover:bg-soft hover:text-ink", className)}
+      {...rest}
+    >
+      <Icon className="size-4" aria-hidden />
+    </motion.button>
+  );
+}
+
+/** A keyboard key, for shortcut hints. */
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="inline-grid min-w-5 place-items-center rounded-md border border-line bg-canvas px-1 font-mono text-[11px] leading-5 text-mute">{children}</kbd>;
+}
+
+/**
+ * The one surface level. A Card holds content directly: rows inside it are separated by dividers
+ * (`divide-y divide-line`), never by another bordered or filled box.
+ */
 export function Card({ className, children, ...rest }: HTMLMotionProps<"section">) {
   return (
     <motion.section className={cn("rounded-2xl border border-line bg-surface p-5 md:p-6", className)} {...rest}>
@@ -50,15 +84,28 @@ const TONES = { neutral: "bg-soft text-mute", info: "bg-accent/15 text-accent", 
 export function Badge({ tone = "neutral", icon: Icon, children }: { tone?: keyof typeof TONES; icon?: LucideIcon; children: ReactNode }) {
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium", TONES[tone])}>
-      {Icon && <Icon className="size-3.5" aria-hidden />}
+      {Icon && <Icon className={cn("size-3.5", Icon === Loader2 && "animate-spin")} aria-hidden />}
       {children}
     </span>
   );
 }
 
-export const fieldCls = "h-11 rounded-xl border border-ink/30 bg-canvas px-3 text-sm text-ink placeholder:text-mute focus-visible:border-accent";
+/** Status with its icon always shown, so it never relies on colour alone. */
+const STATUS: Record<"ok" | "warn" | "bad" | "info" | "busy", { tone: keyof typeof TONES; icon: LucideIcon }> = {
+  ok: { tone: "ok", icon: CheckCircle2 },
+  warn: { tone: "warn", icon: AlertTriangle },
+  bad: { tone: "bad", icon: XCircle },
+  info: { tone: "info", icon: Info },
+  busy: { tone: "info", icon: Loader2 },
+};
+export function StatusPill({ status, children }: { status: keyof typeof STATUS; children: ReactNode }) {
+  const s = STATUS[status];
+  return <Badge tone={s.tone} icon={s.icon}>{children}</Badge>;
+}
 
-/** A control with a label you can see. Use it instead of an aria-label alone. */
+export const fieldCls = "h-11 rounded-xl border border-ink/30 bg-canvas px-3 text-sm text-ink placeholder:text-mute focus-visible:border-accent md:pointer-fine:h-10";
+
+/** A control with a label you can see. Use it instead of an aria-label or a placeholder alone. */
 export function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
   return (
     <label className={cn("grid gap-1.5 text-sm font-medium", className)}>
@@ -69,14 +116,32 @@ export function Field({ label, hint, className, children }: { label: string; hin
   );
 }
 
-export function Segmented<T extends string>({ id, value, onChange, options, className }: { id: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; className?: string }) {
+/**
+ * A row of mutually exclusive choices. The selected one is raised in a neutral fill with a brand underline,
+ * so the brand fill stays reserved for the screen's primary action.
+ * semantics="tabs" for real tabs (it switches the panel below); the default is a toggle group (filters, modes).
+ */
+export function Segmented<T extends string>({ id, value, onChange, options, className, semantics = "toggle", label }: { id: string; value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[]; className?: string; semantics?: "toggle" | "tabs"; label?: string }) {
+  const tabs = semantics === "tabs";
   return (
-    <div role="tablist" className={cn("inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-ink/30 p-1", className)}>
+    <div role={tabs ? "tablist" : "group"} aria-label={label} className={cn("inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-line p-1", className)}>
       {options.map((o) => {
         const active = o.value === value;
         return (
-          <button key={o.value} role="tab" aria-selected={active} onClick={() => onChange(o.value)} className={cn("relative h-11 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors md:h-10", active ? "text-on-brand" : "text-mute hover:text-ink")}>
-            {active && <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-brand" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
+          <button
+            key={o.value}
+            type="button"
+            role={tabs ? "tab" : undefined}
+            aria-selected={tabs ? active : undefined}
+            aria-pressed={tabs ? undefined : active}
+            onClick={() => onChange(o.value)}
+            className={cn("relative h-11 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors md:pointer-fine:h-9", active ? "text-ink" : "text-mute hover:text-ink")}
+          >
+            {active && (
+              <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-soft" transition={SPRING.snappy} aria-hidden>
+                <span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-brand" />
+              </motion.span>
+            )}
             <span className="relative z-10 inline-flex items-center gap-1.5">{o.icon && <o.icon className="size-4" aria-hidden />}{o.label}</span>
           </button>
         );
@@ -105,11 +170,48 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
+/** An on/off choice shown as a chip. Checked is marked by the tick and the border, not by a brand fill. */
 export function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: () => void }) {
   return (
-    <button type="button" role="checkbox" aria-checked={checked} onClick={onChange} className={cn("inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors", checked ? "border-transparent bg-brand text-on-brand" : "border-ink/30 bg-transparent text-ink hover:bg-soft")}>
-      <span className={cn("grid size-4 place-items-center rounded-full border text-[10px]", checked ? "border-on-accent" : "border-mute")}>{checked ? "✓" : ""}</span>
+    <button type="button" role="checkbox" aria-checked={checked} onClick={onChange} className={cn("inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors md:pointer-fine:h-10", checked ? "border-brand bg-brand/10 text-ink" : "border-ink/30 bg-transparent text-ink hover:bg-soft")}>
+      <span className={cn("grid size-4 place-items-center rounded-full border", checked ? "border-brand bg-brand text-on-brand" : "border-mute")}>{checked && <CheckIcon className="size-3" strokeWidth={3} aria-hidden />}</span>
       {label}
     </button>
+  );
+}
+
+/** A friendly empty or not-ready state: one icon, one sentence, at most one action. */
+export function EmptyState({ icon: Icon, children, action, className }: { icon: LucideIcon; children: ReactNode; action?: ReactNode; className?: string }) {
+  return (
+    <div className={cn("grid place-items-center gap-3 rounded-2xl border border-dashed border-line px-6 py-14 text-center text-mute", className)}>
+      <Icon className="size-8" aria-hidden />
+      <p className="max-w-md">{children}</p>
+      {action}
+    </div>
+  );
+}
+
+/**
+ * A side panel for editing the selected item next to the canvas or grid, so the work stays in view.
+ * Render it inside <AnimatePresence> to animate it in and out.
+ */
+export function Inspector({ title, onClose, children, className }: { title: string; onClose?: () => void; children: ReactNode; className?: string }) {
+  return (
+    <motion.aside variants={panelSlide} initial="hidden" animate="show" exit="exit" aria-label={title} className={cn("rounded-2xl border border-line bg-surface p-4", className)}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-lg">{title}</h2>
+        {onClose && <IconButton icon={X} label="Close" onClick={onClose} />}
+      </div>
+      {children}
+    </motion.aside>
+  );
+}
+
+/** First focusable element on every page: jumps past the navigation to the main content. */
+export function SkipLink({ href = "#main" }: { href?: string }) {
+  return (
+    <a href={href} className="sr-only z-[60] rounded-xl bg-brand px-4 py-3 font-medium text-on-brand focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+      Skip to content
+    </a>
   );
 }

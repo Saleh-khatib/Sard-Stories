@@ -2,9 +2,10 @@
 
 import type Konva from "konva";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Image as KImage, Layer, Rect, Stage } from "react-konva";
 import { Button } from "../ui";
+import { readToken } from "@/lib/colors";
 import { drawStroke, type Pt, type Tool } from "./mask";
 
 export interface OtherMask {
@@ -49,6 +50,8 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
   const [cursor, setCursor] = useState<Pt | null>(null);
   const [rectDraft, setRectDraft] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [space, setSpace] = useState(false);
+  // Canvas needs resolved colours; read the tokens once per mount.
+  const ink = useMemo(() => ({ mask: readToken("--mask", "#ff3b30"), maskFill: readToken("--mask-fill", "rgba(255,59,48,0.25)"), crop: readToken("--crop-box", "#2563eb"), light: readToken("--tool-light", "#ffffff"), shadow: readToken("--tool-shadow", "#000000") }), []);
   const drag = useRef<{ mode: "pan" | "stroke" | "rect"; sx: number; sy: number; vx: number; vy: number; pts: Pt[]; erase: boolean; moved: boolean } | null>(null);
 
   const fit = useCallback(() => {
@@ -147,7 +150,7 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
   const cursorStyle = tool === "pan" || space ? "grab" : tool === "ai" ? "crosshair" : tool === "rect" ? "crosshair" : "none";
 
   return (
-    <div ref={wrap} className="relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl border border-line bg-[repeating-conic-gradient(var(--soft)_0%_25%,var(--surface)_0%_50%)] bg-[length:24px_24px]" style={{ cursor: cursorStyle, touchAction: "none" }}>
+    <div ref={wrap} className="relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl border border-line bg-[repeating-conic-gradient(var(--stage-alt)_0%_25%,var(--stage)_0%_50%)] bg-[length:24px_24px]" style={{ cursor: cursorStyle, touchAction: "none" }}>
       <Stage
         ref={stageRef}
         width={size.w}
@@ -178,10 +181,10 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
           <KImage ref={maskNode} image={maskCanvas} width={width} height={height} />
         </Layer>
         <Layer listening={false}>
-          {cropBox && <Rect x={cropBox.left} y={cropBox.top} width={cropBox.width} height={cropBox.height} stroke="#2563eb" strokeWidth={2 / view.scale} dash={[10 / view.scale, 6 / view.scale]} />}
-          {rectDraft && <Rect {...rectDraft} fill="rgba(255,59,48,0.25)" stroke={MASK_STROKE} strokeWidth={2 / view.scale} />}
+          {cropBox && <Rect x={cropBox.left} y={cropBox.top} width={cropBox.width} height={cropBox.height} stroke={ink.crop} strokeWidth={2 / view.scale} dash={[10 / view.scale, 6 / view.scale]} />}
+          {rectDraft && <Rect {...rectDraft} fill={ink.maskFill} stroke={ink.mask} strokeWidth={2 / view.scale} />}
           {cursor && (tool === "brush" || tool === "eraser") && !space && (
-            <Circle x={cursor[0]} y={cursor[1]} radius={brushSize / 2} stroke={tool === "eraser" ? "#ffffff" : MASK_STROKE} strokeWidth={2 / view.scale} shadowColor="#000" shadowBlur={2} />
+            <Circle x={cursor[0]} y={cursor[1]} radius={brushSize / 2} stroke={tool === "eraser" ? ink.light : ink.mask} strokeWidth={2 / view.scale} shadowColor={ink.shadow} shadowBlur={2} />
           )}
         </Layer>
       </Stage>
@@ -197,4 +200,3 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
   );
 }
 
-const MASK_STROKE = "#ff3b30";

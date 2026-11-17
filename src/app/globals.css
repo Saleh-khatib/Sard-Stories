@@ -16,6 +16,8 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
+  --color-stage: var(--stage);
+  --color-stage-alt: var(--stage-alt);
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -48,6 +50,19 @@
   --ok: #14532d;
   --warn: #7c2d12;
   --bad: #991b1b;
+
+  /* Stage: the chroma-neutral ground behind illustrations (canvas, thumbnails, previews), so art colours read true. */
+  --stage: #e7e7e5;
+  --stage-alt: #d9d9d7;
+
+  /* Data colours, not UI chrome. Cast members (one per person, shared by their ages) and the masking tools. */
+  --cast-1: #3b82f6; --cast-2: #22c55e; --cast-3: #a855f7; --cast-4: #eab308;
+  --cast-5: #06b6d4; --cast-6: #ec4899; --cast-7: #f97316; --cast-8: #14b8a6;
+  --mask: #ff3b30;
+  --mask-fill: rgb(255 59 48 / 0.25);
+  --crop-box: #2563eb;
+  --tool-light: #ffffff;
+  --tool-shadow: #000000;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -67,6 +82,8 @@
     --ok: #4ade80;
     --warn: #fbbf24;
     --bad: #f87171;
+    --stage: #1b1b1b;
+    --stage-alt: #242424;
   }
 }
 

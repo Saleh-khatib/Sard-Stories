@@ -1,11 +1,19 @@
 "use client";
 
-import { motion } from "motion/react";
-import type { ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
+import { useEffect, type ReactNode } from "react";
+import { step } from "@/lib/motion";
+
+// The first page load renders in place: server HTML must never start hidden (a slow or failed script would leave it blank).
+// Only in-app navigations, which remount this template, get the entrance.
+let navigated = false;
 
 export default function Template({ children }: { children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const animate = navigated && !reduce;
+  useEffect(() => { navigated = true; }, []);
   return (
-    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}>
+    <motion.div variants={step(0)} initial={animate ? "hidden" : false} animate="show">
       {children}
     </motion.div>
   );

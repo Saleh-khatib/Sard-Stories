@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MASK_COLOR, exportMaskPng, isEmpty, replay, tintedFromUrl, type Op, type Pt, type Tool } from "@/components/tag/mask";
 import { Badge, Button, Card, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
+import { castColour, castVar } from "@/lib/colors";
 
 const TagCanvas = dynamic(() => import("@/components/tag/TagCanvas"), { ssr: false, loading: () => <div className="grid h-[60vh] place-items-center text-mute">Loading canvas…</div> });
 
@@ -16,7 +17,6 @@ type InstRow = { id: string; kind: Kind; slotKey: string; ageStage: string; view
 type Detail = { scene: { id: string; name: string; width: number; height: number; url: string | null }; instances: InstRow[] };
 type Draft = { id?: string; kind: Kind; slotKey: string; ageStage: string; view: string; originalWords: string; newWordsTemplate: string };
 
-const PALETTE = ["#3b82f6", "#22c55e", "#a855f7", "#eab308", "#06b6d4", "#ec4899"];
 const KIND_LABEL: Record<Kind, string> = { character: "Character", art_text: "Art text", fixed_person: "Fixed person" };
 const emptyDraft = (): Draft => ({ kind: "character", slotKey: "hero", ageStage: "child", view: "front", originalWords: "", newWordsTemplate: "" });
 
@@ -81,7 +81,7 @@ export default function TagPage() {
     if (!detail) return;
     let live = true;
     void (async () => {
-      const list = await Promise.all(detail.instances.filter((i) => i.id !== selected && i.maskUrl).map(async (i, n) => ({ id: i.id, canvas: await tintedFromUrl(i.maskUrl as string, PALETTE[n % PALETTE.length] as string) })));
+      const list = await Promise.all(detail.instances.filter((i) => i.id !== selected && i.maskUrl).map(async (i, n) => ({ id: i.id, canvas: await tintedFromUrl(i.maskUrl as string, castColour(n)) })));
       if (live) setOthers(list);
     })();
     return () => { live = false; };
@@ -182,7 +182,7 @@ export default function TagPage() {
 
   const scene = detail?.scene;
   const cropBox = preview?.box ?? null;
-  const colorFor = useMemo(() => new Map(detail?.instances.filter((i) => i.id !== selected).map((i, n) => [i.id, PALETTE[n % PALETTE.length] as string])), [detail, selected]);
+  const colorFor = useMemo(() => new Map(detail?.instances.filter((i) => i.id !== selected).map((i, n) => [i.id, castVar(n)])), [detail, selected]);
   const needsWords = draft.kind === "art_text";
 
   return (
@@ -255,7 +255,7 @@ export default function TagPage() {
             {detail?.instances.map((i) => (
               <li key={i.id}>
                 <button onClick={() => void select(i)} className={cn("flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors", selected === i.id ? "border border-brand ring-2 ring-brand" : "border border-ink/30 hover:bg-soft")}>
-                  <span className="size-3 shrink-0 rounded-full" style={{ background: colorFor.get(i.id) ?? MASK_COLOR }} aria-hidden />
+                  <span className="size-3 shrink-0 rounded-full" style={{ background: colorFor.get(i.id) ?? "var(--mask)" }} aria-hidden />
                   <span className="min-w-0 flex-1 truncate font-medium">{KIND_LABEL[i.kind]}{i.kind === "character" ? ` · ${i.ageStage} · ${i.view}` : i.kind === "art_text" ? ` · “${i.originalWords}”` : ""}</span>
                 </button>
               </li>
@@ -265,7 +265,7 @@ export default function TagPage() {
 
           <div className="space-y-3 border-t border-line pt-4">
             <h3 className="font-medium">{selected === "new" ? "New instance" : "Edit instance"}</h3>
-            <Segmented id="kind" value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} options={[{ value: "character", label: "Character" }, { value: "art_text", label: "Art text" }, { value: "fixed_person", label: "Fixed" }]} className="w-full" />
+            <Segmented id="kind" label="Instance kind" value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} options={[{ value: "character", label: "Character" }, { value: "art_text", label: "Art text" }, { value: "fixed_person", label: "Fixed" }]} className="w-full" />
             {draft.kind === "fixed_person" && <p className="text-xs text-mute">A real person who must never change (a teammate, a coach). No edit mask may touch this one.</p>}
             {draft.kind !== "fixed_person" && (
               <label className="block text-sm"><span className="mb-1 block font-medium text-mute">Character slot</span>

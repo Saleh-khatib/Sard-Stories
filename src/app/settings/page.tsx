@@ -53,7 +53,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" subtitle={`Every model, prompt, threshold and price lives here. Version ${settings.version}, saved in the database.`} />
-      <Segmented id="settings-tabs" value={tab} onChange={(t) => setTab(t)} options={TABS.map((t) => ({ value: t, label: LABEL[t] }))} className="mb-5 max-w-full" />
+      <Segmented id="settings-tabs" semantics="tabs" label="Settings sections" value={tab} onChange={(t) => setTab(t)} options={TABS.map((t) => ({ value: t, label: LABEL[t] }))} className="mb-5 max-w-full" />
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="space-y-5">

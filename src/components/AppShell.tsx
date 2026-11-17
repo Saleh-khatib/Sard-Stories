@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { SardLogo } from "./SardLogo";
-import { cn } from "./ui";
+import { SkipLink, cn } from "./ui";
 
 // The order the work happens in, then the tools around it.
 const GROUPS = [
@@ -30,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_1fr]">
+      <SkipLink />
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-line bg-surface p-4 md:flex">
         <Brand />
         <nav className="flex flex-col gap-5" aria-label="Main">
@@ -53,7 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-16 items-center border-b border-line bg-surface px-4 md:hidden">
           <Brand />
         </header>
-        <main className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">{children}</main>
+        <main id="main" tabIndex={-1} className="mx-auto outline-none w-full max-w-6xl px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">{children}</main>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
