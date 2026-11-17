@@ -2,9 +2,10 @@
 
 import { AlertTriangle, Check, CheckCircle2, EyeOff, MessageSquare, Plus, ScanFace, Sparkles, Trash2, Upload, Users, Wand2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Card, Field, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
 import { castVar } from "@/lib/colors";
+import { notifyStoryChanged, useStoryId } from "@/components/story-context";
 
 type StoryRow = { id: string; name: string; detected: boolean; pages: number; heads: number };
 type Cast = { id: string; name: string; tag: string; parentId: string | null; ageYears: number | null; ageStage: string | null; notes: string | null };
@@ -31,9 +32,15 @@ function EditableText({ value, label, onSave, className, multiline }: { value: s
     : <input aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className={cn("min-w-0 rounded-lg border border-transparent bg-transparent px-1 py-0.5 font-medium text-ink hover:border-line focus-visible:border-accent", className)} />;
 }
 
+// useSearchParams (the story in the URL) needs a Suspense boundary.
 export default function CastPage() {
-  const [stories, setStories] = useState<StoryRow[]>([]);
-  const [storyId, setStoryId] = useState<string | null>(null);
+  return <Suspense><Cast /></Suspense>;
+}
+
+function Cast() {
+  const [stories, setStories] = useState<StoryRow[] | null>(null);
+  const ids = useMemo(() => stories?.map((s) => s.id) ?? null, [stories]);
+  const [storyId, setStoryId] = useStoryId(ids);
   const [d, setD] = useState<Detail | null>(null);
   const [filter, setFilter] = useState<Filter>("todo");
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -59,7 +66,7 @@ export default function CastPage() {
     const leaf = (c: Cast) => !r.cast.some((k) => k.parentId === c.id);
     setActive((cur) => (cur && r.cast.some((c) => c.id === cur && leaf(c)) ? cur : r.cast.find(leaf)?.id ?? null));
   }, []);
-  useEffect(() => { void loadStories().then((s) => { if (s[0]) setStoryId((c) => c ?? s[0]!.id); }); void api<{ ok: boolean }>("/api/sidecar/status").then((r) => setSidecar(r.ok)); }, [loadStories]);
+  useEffect(() => { void loadStories(); void api<{ ok: boolean }>("/api/sidecar/status").then((r) => setSidecar(r.ok)); }, [loadStories]);
   useEffect(() => { if (storyId) { setSel(new Set()); void load(storyId).catch((e) => setMsg({ ok: false, text: e.message })); } }, [storyId, load]);
 
   const run = async (label: string, fn: () => Promise<string | void>) => {
@@ -68,6 +75,7 @@ export default function CastPage() {
       const text = await fn();
       if (storyId) await load(storyId);
       await loadStories();
+      notifyStoryChanged();
       if (text) setMsg({ ok: true, text });
     } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
     finally { setBusy(null); }
@@ -123,12 +131,6 @@ export default function CastPage() {
       <PageHeader title="Cast" subtitle="Tag a few heads for each character. The rest are matched for you to confirm, and every correction makes the next match better." />
 
       <Card className="mb-5 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1.5 text-sm font-medium">Story
-          <select className={cn(fieldCls, "min-w-56")} value={storyId ?? ""} onChange={(e) => setStoryId(e.target.value || null)}>
-            {!stories.length && <option value="">No stories yet</option>}
-            {stories.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.pages} pages)</option>)}
-          </select>
-        </label>
         <Button variant={d?.story.detected ? "secondary" : "primary"} icon={ScanFace} loading={busy === "detect"} disabled={!storyId || sidecar === false} onClick={() => run("detect", async () => { const r = await api<{ pages: number; heads: number }>(`/api/stories/${storyId}/detect`, { method: "POST" }); return `Found ${r.heads} heads on ${r.pages} pages`; })}>
           {d?.story.detected ? "Detect again" : "Detect heads"}
         </Button>

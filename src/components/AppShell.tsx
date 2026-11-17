@@ -1,20 +1,27 @@
 "use client";
 
-import { Crosshair, FlaskConical, SlidersHorizontal, Sparkles, Users } from "lucide-react";
-import { motion } from "motion/react";
+import { ChevronDown, Crosshair, FlaskConical, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { SPRING, listItem } from "@/lib/motion";
+import { LAB } from "./LabNav";
 import { SardLogo } from "./SardLogo";
 import { SkipLink, cn } from "./ui";
 
-// The order the work happens in, then the tools around it.
-const GROUPS = [
-  { label: "Workflow", items: [{ href: "/cast", label: "Cast", icon: Users }, { href: "/tag", label: "Scenes", icon: Crosshair }] },
-  { label: "Tools", items: [{ href: "/studio", label: "Image studio", icon: Sparkles }, { href: "/m1", label: "Experiment", icon: FlaskConical }] },
-  { label: "System", items: [{ href: "/settings", label: "Settings", icon: SlidersHorizontal }] },
+type Item = { href: string; label: string; icon: LucideIcon };
+
+// The work, in the order it happens. Orders, sheets and the PDF join here in M4 and M5.
+const WORKFLOW: Item[] = [{ href: "/cast", label: "Cast", icon: Users }, { href: "/tag", label: "Scenes", icon: Crosshair }];
+const SETTINGS: Item = { href: "/settings", label: "Settings", icon: SlidersHorizontal };
+// A phone gets the workflow, one Lab tab (the Lab switches tools itself) and Settings.
+const MOBILE: (Item & { match: string[] })[] = [
+  ...WORKFLOW.map((i) => ({ ...i, match: [i.href] })),
+  { href: "/studio", label: "Lab", icon: FlaskConical, match: LAB.map((l) => l.href) },
+  { ...SETTINGS, match: [SETTINGS.href] },
 ];
-const ALL = GROUPS.flatMap((g) => g.items);
+const LAB_OPEN = "sard-nav-lab-open";
 
 function Brand() {
   return (
@@ -25,27 +32,58 @@ function Brand() {
   );
 }
 
+function NavLink({ item, on }: { item: Item; on: boolean }) {
+  return (
+    <Link href={item.href} aria-current={on ? "page" : undefined} className={cn("relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors md:pointer-fine:h-10", on ? "font-semibold text-ink" : "text-mute hover:text-ink")}>
+      {on && <motion.span layoutId="nav-bar" className="absolute bottom-2.5 left-0 top-2.5 w-1 rounded-full bg-brand" transition={SPRING.snappy} aria-hidden />}
+      <item.icon className="relative size-5" aria-hidden />
+      <span className="relative">{item.label}</span>
+    </Link>
+  );
+}
+
+const Heading = ({ children }: { children: ReactNode }) => <p className="px-3 text-xs font-medium uppercase tracking-wider text-mute">{children}</p>;
+
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const active = (href: string) => path === href || path.startsWith(`${href}/`);
+  const inLab = LAB.some((l) => active(l.href));
+
+  // The Lab is folded away by default; it opens on a Lab page and remembers being opened on this computer.
+  const [labOpen, setLabOpen] = useState(false);
+  useEffect(() => { try { setLabOpen(localStorage.getItem(LAB_OPEN) === "1"); } catch { /* storage unavailable */ } }, []);
+  const toggleLab = () => setLabOpen((v) => { try { localStorage.setItem(LAB_OPEN, v ? "0" : "1"); } catch { /* storage unavailable */ } return !v; });
+  const showLab = labOpen || inLab;
+
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_1fr]">
       <SkipLink />
       <aside className="sticky top-0 hidden h-dvh flex-col gap-6 border-r border-line bg-surface p-4 md:flex">
         <Brand />
         <nav className="flex flex-col gap-5" aria-label="Main">
-          {GROUPS.map((g) => (
-            <div key={g.label} className="grid gap-1">
-              <p className="px-3 text-xs font-medium uppercase tracking-wider text-mute">{g.label}</p>
-              {g.items.map((n) => (
-                <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("relative flex h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors", active(n.href) ? "font-semibold text-ink" : "text-mute hover:text-ink")}>
-                  {active(n.href) && <motion.span layoutId="nav-bar" className="absolute bottom-2.5 left-0 top-2.5 w-1 rounded-full bg-brand" transition={{ type: "spring", stiffness: 420, damping: 36 }} aria-hidden />}
-                  <n.icon className="relative size-5" aria-hidden />
-                  <span className="relative">{n.label}</span>
-                </Link>
-              ))}
-            </div>
-          ))}
+          <div className="grid gap-1">
+            <Heading>Workflow</Heading>
+            {WORKFLOW.map((n) => <NavLink key={n.href} item={n} on={active(n.href)} />)}
+          </div>
+
+          <div className="grid gap-1">
+            <button type="button" onClick={toggleLab} aria-expanded={showLab} aria-controls="nav-lab" disabled={inLab} className="flex h-9 items-center justify-between rounded-lg px-3 text-xs font-medium uppercase tracking-wider text-mute transition-colors hover:text-ink disabled:cursor-default disabled:hover:text-mute">
+              Lab
+              {!inLab && <ChevronDown className={cn("size-4 transition-transform", showLab && "rotate-180")} aria-hidden />}
+            </button>
+            <AnimatePresence initial={false}>
+              {showLab && (
+                <motion.div id="nav-lab" className="grid gap-1" variants={listItem} initial="hidden" animate="show" exit="exit">
+                  {LAB.map((n) => <NavLink key={n.href} item={n} on={active(n.href)} />)}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="grid gap-1">
+            <Heading>System</Heading>
+            <NavLink item={SETTINGS} on={active(SETTINGS.href)} />
+          </div>
         </nav>
         <p className="mt-auto px-3 text-xs text-mute">Runs on this computer</p>
       </aside>
@@ -54,16 +92,19 @@ export function AppShell({ children }: { children: ReactNode }) {
         <header className="flex h-16 items-center border-b border-line bg-surface px-4 md:hidden">
           <Brand />
         </header>
-        <main id="main" tabIndex={-1} className="mx-auto outline-none w-full max-w-6xl px-4 pb-28 pt-6 md:px-10 md:pb-12 md:pt-10">{children}</main>
+        <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 outline-none md:px-10 md:pb-12 md:pt-10">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
-        {ALL.map((n) => (
-          <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium", active(n.href) ? "text-ink" : "text-mute")}>
-            <n.icon className={cn("size-5", active(n.href) && "text-brand")} aria-hidden />
-            {n.label === "Image studio" ? "Studio" : n.label}
-          </Link>
-        ))}
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
+        {MOBILE.map((n) => {
+          const on = n.match.some(active);
+          return (
+            <Link key={n.href} href={n.href} aria-current={on ? "page" : undefined} className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs font-medium", on ? "text-ink" : "text-mute")}>
+              <n.icon className={cn("size-5", on && "text-brand")} aria-hidden />
+              {n.label}
+            </Link>
+          );
+        })}
       </nav>
     </div>
   );

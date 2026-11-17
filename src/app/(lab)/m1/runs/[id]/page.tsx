@@ -26,7 +26,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     return () => { stop = true; };
   }, [id]);
 
-  const back = <Link href="/m1" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-mute hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Experiment</Link>;
+  const back = <Link href="/m1" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-mute hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> M1 experiment</Link>;
   if (missing) return <>{back}<p>Run not found.</p></>;
   if (!status) return <div className="flex items-center gap-2 text-mute"><Loader2 className="size-4 animate-spin" aria-hidden /> Loading…</div>;
   const pct = status.total ? (status.done / status.total) * 100 : 0;

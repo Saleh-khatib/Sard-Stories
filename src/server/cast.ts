@@ -40,9 +40,13 @@ export async function createStory(db: Db, a: { name: string; pages: { number: nu
 
 export async function listStories(db: Db) {
   const rows = await db.select().from(stories).orderBy(stories.createdAt);
-  const heads = await db.select({ storyId: headDetections.storyId }).from(headDetections);
+  const heads = await db.select({ storyId: headDetections.storyId, castId: headDetections.castId, ignored: headDetections.ignored }).from(headDetections);
   const pages = await db.select({ storyId: storyPages.storyId }).from(storyPages);
-  return rows.map((s) => ({ id: s.id, name: s.name, detected: !!s.detectedAt, pages: pages.filter((p) => p.storyId === s.id).length, heads: heads.filter((h) => h.storyId === s.id).length }));
+  return rows.map((s) => {
+    const mine = heads.filter((h) => h.storyId === s.id);
+    // tagged: confirmed to a character; ignored: background the author does not want swapped. Both count as sorted.
+    return { id: s.id, name: s.name, detected: !!s.detectedAt, pages: pages.filter((p) => p.storyId === s.id).length, heads: mine.length, tagged: mine.filter((h) => h.castId).length, ignored: mine.filter((h) => h.ignored).length };
+  });
 }
 
 /** Find every head on every page with the local sidecar and compute its identity embedding. Re-running replaces the detections. */

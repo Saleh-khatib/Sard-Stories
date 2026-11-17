@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MASK_COLOR, exportMaskPng, isEmpty, replay, tintedFromUrl, type Op, type Pt, type Tool } from "@/components/tag/mask";
 import { Badge, Button, Card, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
 import { castColour, castVar } from "@/lib/colors";
+import { notifyStoryChanged } from "@/components/story-context";
 
 const TagCanvas = dynamic(() => import("@/components/tag/TagCanvas"), { ssr: false, loading: () => <div className="grid h-[60vh] place-items-center text-mute">Loading canvas…</div> });
 
@@ -141,6 +142,7 @@ export default function TagPage() {
     setMsg({ ok: true, text: body.preview ? `Saved. The model will see a ${body.preview.cropWidth}×${body.preview.cropHeight} crop (${body.preview.box.ratio}) and return ${body.preview.outputSize}.` : "Saved." });
     await loadDetail(detail.scene.id);
     await loadScenes();
+    notifyStoryChanged();
     setSelected(body.id);
     setDraft((d) => ({ ...d, id: body.id }));
   };
@@ -152,6 +154,7 @@ export default function TagPage() {
     if (!res.ok) return setMsg({ ok: false, text: body.error });
     await loadDetail(detail.scene.id);
     await loadScenes();
+    notifyStoryChanged();
     void select("new");
   };
 
@@ -164,6 +167,7 @@ export default function TagPage() {
     const body = await res.json();
     if (!res.ok) return setMsg({ ok: false, text: body.error });
     await loadScenes();
+    notifyStoryChanged();
     setSceneId(body.scene.id);
   };
 
@@ -223,10 +227,10 @@ export default function TagPage() {
             <Button variant="ghost" size="sm" icon={Undo2} disabled={!ops.length} onClick={() => commit(ops.slice(0, -1))} title="Undo (Ctrl/⌘ Z)">Undo</Button>
             <Button variant="ghost" size="sm" icon={RotateCcw} disabled={!ops.length} onClick={() => commit([])}>Clear</Button>
             <label className="ml-auto flex min-h-11 items-center gap-2 text-sm font-medium text-mute">Brush
-              <input type="range" min={4} max={Math.max(120, Math.round((scene?.width ?? 1000) * 0.08))} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="w-24 accent-[var(--accent)]" aria-label="Brush size" />
+              <input type="range" min={4} max={Math.max(120, Math.round((scene?.width ?? 1000) * 0.08))} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="h-11 w-24 cursor-pointer accent-[var(--accent)]" aria-label="Brush size" />
             </label>
             <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-mute" title="How far the click-to-mask outline grows beyond the head, so no hair is left outside">Margin {growPct}%
-              <input type="range" min={0} max={30} value={growPct} onChange={(e) => changeGrow(Number(e.target.value))} className="w-24 accent-[var(--accent)]" aria-label="Outline margin" />
+              <input type="range" min={0} max={30} value={growPct} onChange={(e) => changeGrow(Number(e.target.value))} className="h-11 w-24 cursor-pointer accent-[var(--accent)]" aria-label="Outline margin" />
             </label>
           </div>
 

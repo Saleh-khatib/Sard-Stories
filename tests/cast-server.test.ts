@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { openMemoryDb } from "../src/db/client";
-import { addCast, assignHeads, createStory, detectStory, getStory, removeCast, suggestStory, tuneStory } from "../src/server/cast";
+import { addCast, assignHeads, createStory, detectStory, getStory, listStories, removeCast, suggestStory, tuneStory } from "../src/server/cast";
 import { MaskingSchema } from "../src/settings/schema";
 
 const settings = MaskingSchema.parse({ castMatchMin: 0.5, castMatchMargin: 0.02, castTuneMinTagged: 3 });
@@ -60,6 +60,8 @@ describe("cast server", () => {
     d = (await getStory(db, story.id))!;
     expect(d.heads.find((h) => h.id === leftHeads[1])).toMatchObject({ castId: hero.id, suggestedCastId: null });
     expect(d.heads.find((h) => h.id === rightHeads[1])!.ignored).toBe(true);
+    // the story list carries the progress the story bar shows
+    expect((await listStories(db)).find((s) => s.id === story.id)).toMatchObject({ detected: true, pages: 3, heads: 6, tagged: 3, ignored: 1 });
 
     await expect(tuneStory(db, MaskingSchema.parse({}), story.id, fakeFetch)).rejects.toThrow(/more heads/);
     expect(await tuneStory(db, settings, story.id, fakeFetch)).toEqual({ tunedOn: 3, characters: 2, negatives: 1 });

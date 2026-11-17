@@ -81,7 +81,7 @@ export default function M1Page() {
 
   return (
     <>
-      <PageHeader title="Experiment" subtitle="Swap the hero for a real child on three test scenes, compare models, and check that nothing outside the mask changes." />
+      <PageHeader title="M1 experiment" subtitle="Swap the hero for a real child on three test scenes, compare models, and check that nothing outside the mask changes." />
       <motion.div variants={stagger} initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
         <Card variants={rise}>
           <h2 className="mb-1 text-2xl">1. Your files</h2>
