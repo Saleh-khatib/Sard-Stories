@@ -1,268 +1,282 @@
 "use client";
 
-import { AlertTriangle, Check, CheckCircle2, EyeOff, MessageSquare, Plus, ScanFace, Sparkles, Trash2, Upload, Users, Wand2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ScanFace, Upload, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Badge, Button, Card, Field, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
-import { castVar } from "@/lib/colors";
+import { CharacterInspector, CharacterList } from "@/components/cast/CharacterPanel";
+import { keys, useAssign, useCastEdits, useConfirmSuggestions, useImportStory, useLatestJob, useSidecar, useStartJob, useStories, useStoryDetail, useSuggest, type Job } from "@/components/cast/data";
+import { HeadGrid } from "@/components/cast/HeadGrid";
+import { HeadToolbar } from "@/components/cast/HeadToolbar";
+import { byPage, colourOf, countAll, inFilter, people, range, targets, type Filter } from "@/components/cast/model";
+import { PagePeek } from "@/components/cast/PagePeek";
 import { notifyStoryChanged, useStoryId } from "@/components/story-context";
-
-type StoryRow = { id: string; name: string; detected: boolean; pages: number; heads: number };
-type Cast = { id: string; name: string; tag: string; parentId: string | null; ageYears: number | null; ageStage: string | null; notes: string | null };
-type Head = { id: string; page: number; cropUrl: string; castId: string | null; suggestedCastId: string | null; suggestedScore: number | null; ignored: boolean; note: string | null };
-type Detail = { story: { id: string; name: string; detected: boolean; tuned: boolean }; pages: { id: string; number: number }[]; cast: Cast[]; heads: Head[] };
-type Filter = "todo" | "suggested" | "tagged" | "ignored" | "all";
-
-
-async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, init);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((j as { error?: string }).error ?? `Request failed (${r.status})`);
-  return j as T;
-}
-const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-
-/** Click to rename; saves when the field loses focus or Enter is pressed. */
-function EditableText({ value, label, onSave, className, multiline }: { value: string; label: string; onSave: (v: string) => void; className?: string; multiline?: boolean }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  const commit = () => { if (v.trim() !== value.trim()) onSave(v); };
-  return multiline
-    ? <textarea aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} rows={2} placeholder="Notes for image generation (hair, outfit, what changed...)" className={cn("min-w-0 resize-y rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink placeholder:text-mute focus-visible:border-accent", className)} />
-    : <input aria-label={label} value={v} onChange={(e) => setV(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} className={cn("min-w-0 rounded-lg border border-transparent bg-transparent px-1 py-0.5 font-medium text-ink hover:border-line focus-visible:border-accent", className)} />;
-}
+import { Button, Card, EmptyState, Field, PageHeader, ProgressBar, StatusPill, cn, fieldCls } from "@/components/ui";
+import { LAYOUT_ANIMATION_LIMIT, notice, panelSlide } from "@/lib/motion";
+import { useQueryClient } from "@tanstack/react-query";
 
 // useSearchParams (the story in the URL) needs a Suspense boundary.
 export default function CastPage() {
   return <Suspense><Cast /></Suspense>;
 }
 
+type Msg = { ok: boolean; text: string } | null;
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable);
+
+function jobMessage(j: Job): string {
+  if (j.state === "error") return j.error ?? "The job failed";
+  const r = j.result ?? {};
+  return j.kind === "detect" ? `Found ${r.heads ?? 0} heads on ${r.pages ?? 0} pages` : `Tuned on ${r.tunedOn ?? 0} tagged heads: ${r.suggested ?? 0} matched, ${r.unassigned ?? 0} left for you`;
+}
+
 function Cast() {
-  const [stories, setStories] = useState<StoryRow[] | null>(null);
-  const ids = useMemo(() => stories?.map((s) => s.id) ?? null, [stories]);
+  const qc = useQueryClient();
+  const stories = useStories();
+  const ids = useMemo(() => stories.data?.map((s) => s.id) ?? null, [stories.data]);
   const [storyId, setStoryId] = useStoryId(ids);
-  const [d, setD] = useState<Detail | null>(null);
+  const detail = useStoryDetail(storyId);
+  const d = detail.data?.story.id === storyId ? detail.data : undefined;
+  const sidecar = useSidecar();
+  const job = useLatestJob(storyId);
+  const startJob = useStartJob(storyId);
+  const assign = useAssign(storyId);
+  const confirm = useConfirmSuggestions(storyId);
+  const suggest = useSuggest(storyId);
+  const edits = useCastEdits(storyId);
+  const importStory = useImportStory();
+
   const [filter, setFilter] = useState<Filter>("todo");
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
   const [active, setActive] = useState<string | null>(null);
-  const [newName, setNewName] = useState("");
-  const [ageFor, setAgeFor] = useState<string | null>(null);
-  const [ageYears, setAgeYears] = useState("");
-  const [comment, setComment] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [sidecar, setSidecar] = useState<boolean | null>(null);
-  const files = useRef<HTMLInputElement>(null);
-  const [importName, setImportName] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
+  const [commentOpen, setCommentOpen] = useState(false);
+  const [peek, setPeek] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [lastChange, setLastChange] = useState(0);
 
-  const loadStories = useCallback(async () => {
-    const r = await api<{ stories: StoryRow[] }>("/api/stories");
-    setStories(r.stories);
-    return r.stories;
-  }, []);
-  const load = useCallback(async (id: string) => {
-    const r = await api<Detail>(`/api/stories/${id}`);
-    setD(r);
-    const leaf = (c: Cast) => !r.cast.some((k) => k.parentId === c.id);
-    setActive((cur) => (cur && r.cast.some((c) => c.id === cur && leaf(c)) ? cur : r.cast.find(leaf)?.id ?? null));
-  }, []);
-  useEffect(() => { void loadStories(); void api<{ ok: boolean }>("/api/sidecar/status").then((r) => setSidecar(r.ok)); }, [loadStories]);
-  useEffect(() => { if (storyId) { setSel(new Set()); void load(storyId).catch((e) => setMsg({ ok: false, text: e.message })); } }, [storyId, load]);
-
-  const run = async (label: string, fn: () => Promise<string | void>) => {
-    setBusy(label); setMsg(null);
-    try {
-      const text = await fn();
-      if (storyId) await load(storyId);
-      await loadStories();
-      notifyStoryChanged();
-      if (text) setMsg({ ok: true, text });
-    } catch (e) { setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) }); }
-    finally { setBusy(null); }
-  };
-
-  const persons = useMemo(() => (d?.cast ?? []).filter((c) => !c.parentId), [d]);
-  const agesOf = useCallback((id: string) => (d?.cast ?? []).filter((c) => c.parentId === id), [d]);
-  // A person and all their ages share one colour; heads are tagged to the age (or to the person when there are no ages).
-  const colour = useMemo(() => {
-    const m = new Map<string, string>();
-    persons.forEach((p, i) => { m.set(p.id, castVar(i)); (d?.cast ?? []).filter((c) => c.parentId === p.id).forEach((k) => m.set(k.id, castVar(i))); });
+  // Model of the story.
+  const list = useMemo(() => people(d?.cast ?? []), [d]);
+  const tgs = useMemo(() => targets(list), [list]);
+  const colour = useMemo(() => colourOf(list), [list]);
+  const names = useMemo(() => new Map((d?.cast ?? []).map((c) => [c.id, c.name])), [d]);
+  const castName = useCallback((id: string | null) => (id ? names.get(id) ?? "" : ""), [names]);
+  const counts = useMemo(() => countAll(d?.heads ?? []), [d]);
+  const shown = useMemo(() => (d?.heads ?? []).filter(inFilter(filter)), [d, filter]);
+  const groups = useMemo(() => byPage(shown), [shown]);
+  const order = useMemo(() => groups.flatMap((g) => g.heads.map((h) => h.id)), [groups]);
+  const perCast = useMemo(() => {
+    const m = new Map<string, { tagged: number; suggested: number }>();
+    for (const h of d?.heads ?? []) {
+      if (h.castId) { const x = m.get(h.castId) ?? { tagged: 0, suggested: 0 }; x.tagged++; m.set(h.castId, x); }
+      else if (h.suggestedCastId && !h.ignored) { const x = m.get(h.suggestedCastId) ?? { tagged: 0, suggested: 0 }; x.suggested++; m.set(h.suggestedCastId, x); }
+    }
     return m;
-  }, [persons, d]);
-  const castName = (id: string | null) => d?.cast.find((c) => c.id === id)?.name ?? "";
-  const patchCast = (id: string, body: Record<string, unknown>) => run("edit", async () => { await api(`/api/stories/${storyId}/cast/${id}`, json("PATCH", body)); });
-  const counts = useMemo(() => {
-    const h = d?.heads ?? [];
-    return {
-      todo: h.filter((x) => !x.castId && !x.ignored).length,
-      suggested: h.filter((x) => !x.castId && !x.ignored && x.suggestedCastId).length,
-      tagged: h.filter((x) => x.castId).length,
-      ignored: h.filter((x) => x.ignored).length,
-      all: h.length,
-    };
   }, [d]);
-  const shown = useMemo(() => (d?.heads ?? []).filter((h) => ({ todo: !h.castId && !h.ignored, suggested: !h.castId && !h.ignored && !!h.suggestedCastId, tagged: !!h.castId, ignored: h.ignored, all: true })[filter]), [d, filter]);
-  const perCast = (id: string) => ({ tagged: d?.heads.filter((h) => h.castId === id).length ?? 0, suggested: d?.heads.filter((h) => !h.castId && h.suggestedCastId === id).length ?? 0 });
+  const countsOf = useCallback((id: string) => perCast.get(id) ?? { tagged: 0, suggested: 0 }, [perCast]);
+  const target = tgs.find((t) => t.cast.id === active) ?? null;
+  const running = job.data?.state === "running" ? job.data : null;
 
-  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const assign = (ids: string[], body: { castId?: string | null; ignored?: boolean }, label: string) =>
-    run(label, async () => { await api(`/api/stories/${storyId}/heads`, json("PATCH", { headIds: ids, ...body })); setSel(new Set()); });
-  const acceptSuggestions = () => run("accept", async () => {
-    const byCast = new Map<string, string[]>();
-    for (const h of shown) if (!h.castId && h.suggestedCastId) byCast.set(h.suggestedCastId, [...(byCast.get(h.suggestedCastId) ?? []), h.id]);
-    for (const [castId, ids] of byCast) await api(`/api/stories/${storyId}/heads`, json("PATCH", { headIds: ids, castId }));
-    return `Confirmed ${[...byCast.values()].reduce((a, b) => a + b.length, 0)} suggestions`;
-  });
+  // Keep the tag target valid; start with the first one.
+  useEffect(() => { if (!tgs.some((t) => t.cast.id === active)) setActive(tgs[0]?.cast.id ?? null); }, [tgs, active]);
+  // A new story or filter starts with nothing selected.
+  useEffect(() => { setSel(new Set()); setEditing(null); setPeek(null); }, [storyId]);
+  useEffect(() => { setSel(new Set()); setCommentOpen(false); }, [filter]);
 
-  const importStory = () => run("import", async () => {
-    const list = files.current?.files;
-    if (!list?.length) throw new Error("Choose the page PNG files first");
-    const fd = new FormData();
-    fd.set("name", importName || "New story");
-    [...list].forEach((f) => fd.append("pages", f));
-    const r = await api<{ story: { id: string; pages: number } }>("/api/stories", { method: "POST", body: fd });
-    setStoryId(r.story.id);
-    setImportName("");
-    return `Imported ${r.story.pages} pages`;
-  });
+  // When a background job finishes, refresh everything and say what happened.
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    const j = job.data;
+    if (!j || j.state === "running") { seen.current = j?.id ?? seen.current; return; }
+    if (seen.current !== j.id) return; // finished before this page opened
+    seen.current = null;
+    void qc.invalidateQueries({ queryKey: keys.story(storyId) });
+    void qc.invalidateQueries({ queryKey: keys.stories });
+    notifyStoryChanged();
+    setMsg({ ok: j.state === "done", text: jobMessage(j) });
+  }, [job.data, qc, storyId]);
+
+  const fail = (e: unknown) => setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+
+  const apply = useCallback((body: { castId?: string | null; ignored?: boolean; note?: string | null }, ok: string) => {
+    const ids = [...sel];
+    if (!ids.length) return;
+    setLastChange(ids.length);
+    setSel(new Set());
+    setCommentOpen(false);
+    assign.mutate({ ids, body }, { onSuccess: () => setMsg({ ok: true, text: ok.replace("{n}", String(ids.length)) }), onError: fail });
+  }, [sel, assign]);
+
+  const tagTo = useCallback((castId: string) => apply({ castId }, `Tagged {n} as ${castName(castId)}`), [apply, castName]);
+  const onToggle = useCallback((id: string, shift: boolean) => {
+    const from = anchor.current; // read now: the updater below runs later, after the anchor has moved
+    setSel((s) => {
+      const n = new Set(s);
+      if (shift && from) { for (const x of range(order, from, id)) n.add(x); }
+      else if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+    anchor.current = id;
+  }, [order]);
+
+  // Keyboard: 1-9 tag the selection to that character (or pick it), I ignore, U untag, C comment, P show on page, Esc deselect, Cmd/Ctrl+A select all.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (typing(e.target) || peek) return;
+      const k = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && k === "a") { if (!d) return; e.preventDefault(); setSel(new Set(order)); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^[1-9]$/.test(k)) {
+        const t = tgs.find((x) => x.key === Number(k));
+        if (!t) return;
+        e.preventDefault();
+        setActive(t.cast.id);
+        if (sel.size) tagTo(t.cast.id);
+        return;
+      }
+      if (!sel.size) return;
+      if (k === "i") { e.preventDefault(); apply({ ignored: true, castId: null }, "Ignored {n}"); }
+      else if (k === "u") { e.preventDefault(); apply({ castId: null, ignored: false }, "Cleared {n}"); }
+      else if (k === "c") { e.preventDefault(); setCommentOpen(true); }
+      else if (k === "p" && sel.size === 1) { e.preventDefault(); setPeek([...sel][0]!); }
+      else if (k === "escape") { setSel(new Set()); setCommentOpen(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [d, order, tgs, sel, tagTo, apply, peek]);
+
+  const runJob = (kind: Job["kind"]) => { setMsg(null); startJob.mutate(kind, { onError: fail }); };
+  const peekHead = peek ? d?.heads.find((h) => h.id === peek) : undefined;
+  const peekPage = peekHead ? d?.pages.find((p) => p.number === peekHead.page) : undefined;
+  const editingPerson = list.find((p) => p.person.id === editing);
+  const noStories = stories.data && !stories.data.length;
+  const busy = suggest.isPending ? "suggest" : running?.kind === "tune" ? "tune" : confirm.isPending ? "confirm" : running ? "detect" : null;
 
   return (
     <div>
-      <PageHeader title="Cast" subtitle="Tag a few heads for each character. The rest are matched for you to confirm, and every correction makes the next match better." />
-
-      <Card className="mb-5 flex flex-wrap items-end gap-3">
-        <Button variant={d?.story.detected ? "secondary" : "primary"} icon={ScanFace} loading={busy === "detect"} disabled={!storyId || sidecar === false} onClick={() => run("detect", async () => { const r = await api<{ pages: number; heads: number }>(`/api/stories/${storyId}/detect`, { method: "POST" }); return `Found ${r.heads} heads on ${r.pages} pages`; })}>
-          {d?.story.detected ? "Detect again" : "Detect heads"}
-        </Button>
-        {sidecar === false ? <Badge tone="bad" icon={AlertTriangle}>Masking service is not running</Badge> : sidecar ? <Badge tone="ok" icon={CheckCircle2}>Masking service ready</Badge> : null}
-        <details className="w-full border-t border-line pt-3">
-          <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium"><Upload className="size-4" aria-hidden /> Import another story</summary>
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <Field label="Story name"><input className={fieldCls} value={importName} onChange={(e) => setImportName(e.target.value)} placeholder="Story name" /></Field>
-            <Field label="Page images (PNG, one per page)"><input ref={files} type="file" accept="image/png" multiple className="min-h-11 max-w-64 py-2 text-sm" /></Field>
-            <Button variant="secondary" icon={Upload} loading={busy === "import"} onClick={importStory}>Import pages</Button>
+      <PageHeader
+        title="Cast"
+        subtitle="Tag a few heads for each character; the rest are matched for you to confirm."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {sidecar.data === false ? <StatusPill status="bad">Masking service off</StatusPill> : sidecar.data ? <StatusPill status="ok">Masking service ready</StatusPill> : null}
+            <Button variant="ghost" icon={Upload} onClick={() => setShowImport((v) => !v)} aria-expanded={showImport}>Import story</Button>
+            {d?.story.detected && <Button variant="secondary" icon={ScanFace} loading={running?.kind === "detect"} disabled={!!running || sidecar.data === false} onClick={() => runJob("detect")}>Detect again</Button>}
           </div>
-        </details>
-      </Card>
+        }
+      />
+
+      {sidecar.data === false && (
+        <p className="-mt-3 mb-5 flex flex-wrap items-center gap-2 text-sm text-mute">
+          <AlertTriangle className="size-4 text-warn" aria-hidden />Detection and matching need it. Start it in a terminal:
+          <code className="rounded bg-soft px-1.5 py-0.5 font-mono text-xs text-ink">cd sidecar && .venv/bin/uvicorn server:app --port 8765</code>
+        </p>
+      )}
+
+      <AnimatePresence initial={false}>
+        {(showImport || noStories) && <ImportPanel key="import" busy={importStory.isPending} onImport={(form) => importStory.mutate(form, { onSuccess: (s) => { setStoryId(s.id); setShowImport(false); setMsg({ ok: true, text: `Imported ${s.pages} pages` }); }, onError: fail })} onClose={noStories ? undefined : () => setShowImport(false)} />}
+      </AnimatePresence>
+
+      {running && (
+        <div className="mb-5 grid gap-2" role="status">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <StatusPill status="busy">{running.kind === "detect" ? "Detecting heads" : "Tuning matching"}</StatusPill>
+            <span className="tabular-nums text-mute">{running.label}</span>
+            <span className="text-xs text-mute">You can keep working; this runs on this computer.</span>
+          </div>
+          <ProgressBar value={running.total ? (running.done / running.total) * 100 : 0} />
+        </div>
+      )}
 
       <AnimatePresence>
         {msg && (
-          <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status" className={cn("mb-4 flex items-center gap-2 rounded-2xl border px-4 py-3 text-sm font-medium", msg.ok ? "border-ok/30 bg-ok/10 text-ok" : "border-bad/30 bg-bad/10 text-bad")}>
-            {msg.ok ? <CheckCircle2 className="size-4" aria-hidden /> : <AlertTriangle className="size-4" aria-hidden />}{msg.text}
-          </motion.div>
+          <motion.p key={msg.text} variants={notice} initial="hidden" animate="show" exit="exit" role="status" className={cn("mb-4 flex items-center gap-2 text-sm font-medium", msg.ok ? "text-ok" : "text-bad")}>
+            {msg.ok ? <CheckCircle2 className="size-4 shrink-0" aria-hidden /> : <AlertTriangle className="size-4 shrink-0" aria-hidden />}{msg.text}
+          </motion.p>
         )}
       </AnimatePresence>
 
-      {!d ? (
-        <Card className="grid place-items-center gap-2 py-16 text-center text-mute"><Users className="size-8" aria-hidden />Import a story's page images to begin.</Card>
+      {noStories ? null : !d ? (
+        <EmptyState icon={Users}>{storyId ? "Loading the story…" : "Pick a story above."}</EmptyState>
       ) : !d.story.detected ? (
-        <Card className="grid place-items-center gap-3 py-16 text-center"><ScanFace className="size-8 text-mute" aria-hidden /><p className="text-mute">Heads have not been detected yet. This runs on this computer and costs nothing.</p></Card>
+        <EmptyState icon={ScanFace} action={<Button icon={ScanFace} loading={!!running} disabled={!!running || sidecar.data === false} onClick={() => runJob("detect")}>Detect heads</Button>}>
+          Find every head in the story first. It runs on this computer and costs nothing.
+        </EmptyState>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[300px_1fr]">
-          <Card className="h-fit">
-            <h2 className="mb-1 text-2xl">Characters</h2>
-            <p className="mb-3 text-sm text-mute">Add a character, then add each age they appear at. Tag heads to an age.</p>
-            <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
-              {persons.map((p) => {
-                const ages = agesOf(p.id);
-                const leafRow = (c: Cast, nested: boolean) => {
-                  const n = perCast(c.id);
-                  return (
-                    <div key={c.id} className={cn("rounded-2xl border p-3", nested && "ml-4", active === c.id ? "border-accent bg-accent/10" : "border-line")}>
-                      <div className="flex items-center gap-2">
-                        <button className="flex min-h-11 flex-1 items-center gap-2 text-left" onClick={() => setActive(c.id)} aria-pressed={active === c.id} aria-label={`Tag heads as ${c.name}`}>
-                          <span className="size-3.5 shrink-0 rounded-full" style={{ background: colour.get(c.id) }} aria-hidden />
-                          <span className="min-w-0 text-xs text-mute">{`{${c.tag}}`} · {n.tagged} tagged{n.suggested ? ` · ${n.suggested} suggested` : ""}{c.ageStage ? ` · ${c.ageStage} sheet` : ""}</span>
-                        </button>
-                        {c.parentId && (
-                          <label className="flex items-center gap-1 text-xs font-medium text-mute">Age
-                            <input type="number" min={0} max={120} defaultValue={c.ageYears ?? ""} aria-label={`Age of ${c.name} in years`} className={cn(fieldCls, "h-9 w-16 px-2")} onBlur={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); if (v !== c.ageYears) void patchCast(c.id, { ageYears: v }); }} />
-                          </label>
-                        )}
-                        <button aria-label={`Remove ${c.name}`} className="grid size-11 place-items-center rounded-full text-mute hover:bg-soft hover:text-bad" onClick={() => { const t = (ages.length && !c.parentId ? ages.reduce((a, k) => a + perCast(k.id).tagged, 0) : n.tagged); if (t && !window.confirm(`Remove ${c.name}? Their ${t} tagged heads go back to untagged.`)) return; void run("rm", async () => { await api(`/api/stories/${storyId}/cast/${c.id}`, { method: "DELETE" }); }); }}><Trash2 className="size-4" aria-hidden /></button>
-                      </div>
-                      <EditableText value={c.name} label={`Name of ${c.name}`} onSave={(v) => void patchCast(c.id, { name: v })} className="w-full" />
-                      <EditableText value={c.notes ?? ""} label={`Notes for ${c.name}`} multiline onSave={(v) => void patchCast(c.id, { notes: v })} className="mt-2 w-full" />
-                    </div>
-                  );
-                };
-                return (
-                  <li key={p.id} className="grid grid-cols-[minmax(0,1fr)] gap-2">
-                    {ages.length ? (
-                      <>
-                        <div className="flex items-center gap-2 px-1"><span className="size-3.5 rounded-full" style={{ background: colour.get(p.id) }} aria-hidden /><EditableText value={p.name} label={`Name of ${p.name}`} onSave={(v) => void patchCast(p.id, { name: v })} className="flex-1 text-base" /><span className="text-xs text-mute">{ages.length} ages</span>
-                          <button aria-label={`Remove ${p.name} and all ages`} className="grid size-11 place-items-center rounded-full text-mute hover:bg-soft hover:text-bad" onClick={() => { const t = ages.reduce((a, k) => a + perCast(k.id).tagged, 0); if (!window.confirm(`Remove ${p.name} and all ${ages.length} ages? ${t} tagged heads go back to untagged.`)) return; void run("rm", async () => { await api(`/api/stories/${storyId}/cast/${p.id}`, { method: "DELETE" }); }); }}><Trash2 className="size-4" aria-hidden /></button>
-                        </div>
-                        <EditableText value={p.notes ?? ""} label={`Notes for ${p.name}`} multiline onSave={(v) => void patchCast(p.id, { notes: v })} className="ml-4 w-[calc(100%-1rem)]" />
-                        {ages.map((k) => leafRow(k, true))}
-                      </>
-                    ) : leafRow(p, false)}
-                    {ageFor === p.id ? (
-                      <form className="ml-4 flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); const y = Number(ageYears); if (!Number.isInteger(y) || y < 0) return; void run("age", async () => { const r = await api<{ cast: Cast }>(`/api/stories/${storyId}/cast`, json("POST", { name: `${p.name} at ${y}`, parentId: p.id, ageYears: y })); setActive(r.cast.id); setAgeFor(null); setAgeYears(""); }); }}>
-                        <input autoFocus type="number" min={0} max={120} className={cn(fieldCls, "w-28")} value={ageYears} onChange={(e) => setAgeYears(e.target.value)} placeholder="Age (years)" aria-label={`Age of the new version of ${p.name}`} />
-                        <Button type="submit" size="sm">Add age</Button>
-                        <Button type="button" size="sm" variant="ghost" onClick={() => setAgeFor(null)}>Cancel</Button>
-                      </form>
-                    ) : (
-                      <Button variant="ghost" size="sm" icon={Plus} className="ml-4 justify-self-start" onClick={() => { setAgeFor(p.id); setAgeYears(""); }}>Add an age of {p.name}</Button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            <form className="mt-4 flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (!newName.trim()) return; void run("add", async () => { const r = await api<{ cast: Cast }>(`/api/stories/${storyId}/cast`, json("POST", { name: newName })); setNewName(""); setActive(r.cast.id); }); }}>
-              <Field label="Add a character" className="min-w-0 flex-1"><input className={cn(fieldCls, "min-w-0")} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Saleh" /></Field>
-              <Button type="submit" variant="secondary" icon={Plus} aria-label="Add character" />
-            </form>
-          </Card>
+        <div className="grid items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)]">
+          <div className="grid gap-4 lg:sticky lg:top-4">
+            <CharacterList list={list} targets={tgs} active={active} onPick={setActive} onEdit={setEditing} counts={countsOf} busy={edits.add.isPending}
+              onAdd={(name) => edits.add.mutate({ name }, { onSuccess: (c) => setActive(c.id), onError: fail })} />
+            <AnimatePresence mode="wait">
+              {editingPerson && (
+                <CharacterInspector key={editingPerson.person.id} person={editingPerson} counts={countsOf} onClose={() => setEditing(null)}
+                  edits={{
+                    add: (body) => edits.add.mutateAsync(body).catch((e) => { fail(e); throw e; }),
+                    patch: (id, body) => edits.patch.mutate({ id, body }, { onError: fail }),
+                    remove: (id) => edits.remove.mutate(id, { onError: fail }),
+                  }} />
+              )}
+            </AnimatePresence>
+          </div>
 
           <div className="min-w-0">
-            <Card className="mb-4 flex flex-wrap items-center gap-3">
-              <Segmented id="cast-filter" label="Show heads" value={filter} onChange={setFilter} options={[
-                { value: "todo", label: `To do ${counts.todo}` }, { value: "suggested", label: `Suggested ${counts.suggested}` },
-                { value: "tagged", label: `Tagged ${counts.tagged}` }, { value: "ignored", label: `Ignored ${counts.ignored}` }, { value: "all", label: `All ${counts.all}` }]} />
-              <div className="ml-auto flex flex-wrap gap-2">
-                <Button variant="secondary" icon={Wand2} loading={busy === "suggest"} onClick={() => run("suggest", async () => { const r = await api<{ suggested: number; unassigned: number }>(`/api/stories/${storyId}/suggest`, { method: "POST" }); return `${r.suggested} heads matched, ${r.unassigned} left for you`; })}>Find matches</Button>
-                <Button variant="secondary" icon={Sparkles} loading={busy === "tune"} onClick={() => run("tune", async () => { const t = await api<{ tunedOn: number }>(`/api/stories/${storyId}/tune`, { method: "POST" }); const r = await api<{ suggested: number; unassigned: number }>(`/api/stories/${storyId}/suggest`, { method: "POST" }); return `Tuned on ${t.tunedOn} tagged heads: ${r.suggested} matched, ${r.unassigned} left for you`; })}>Tune matching</Button>
-                <Button icon={Check} loading={busy === "accept"} disabled={!counts.suggested} onClick={acceptSuggestions}>Confirm suggestions</Button>
-              </div>
-            </Card>
-
-            <div className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-surface/95 p-2 backdrop-blur" aria-live="polite">
-              <span className="px-2 text-sm font-medium">{sel.size} selected</span>
-              <Button size="sm" disabled={!sel.size || !active} onClick={() => assign([...sel], { castId: active }, "tag")}>Tag as {castName(active) || "…"}</Button>
-              <Button size="sm" variant="secondary" icon={EyeOff} disabled={!sel.size} onClick={() => assign([...sel], { ignored: true }, "ignore")}>Ignore</Button>
-              <Button size="sm" variant="ghost" disabled={!sel.size} onClick={() => assign([...sel], { castId: null, ignored: false }, "clear")}>Clear</Button>
-              <Button size="sm" variant="ghost" onClick={() => setSel(new Set(shown.map((h) => h.id)))}>Select all shown</Button>
-              <form className="flex min-w-60 flex-1 items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (!sel.size) return; void run("note", async () => { await api(`/api/stories/${storyId}/heads`, json("PATCH", { headIds: [...sel], note: comment })); setComment(""); setSel(new Set()); return comment.trim() ? "Comment saved" : "Comment cleared"; }); }}>
-                <Field label="Comment on selected heads" className="min-w-0 flex-1"><input className={cn(fieldCls, "min-w-0")} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Leave empty to clear" /></Field>
-                <Button type="submit" variant="secondary" icon={MessageSquare} disabled={!sel.size}>Save comment</Button>
-              </form>
-            </div>
-
-            {!shown.length ? <p className="py-10 text-center text-mute">Nothing here.</p> : (
-              <ul className="grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-3">
-                {shown.map((h) => {
-                  const c = h.castId ?? h.suggestedCastId;
-                  const on = sel.has(h.id);
-                  return (
-                    <li key={h.id}>
-                      <button onClick={() => toggle(h.id)} aria-pressed={on} aria-label={`Page ${h.page} head${h.castId ? `, tagged ${castName(h.castId)}` : h.suggestedCastId ? `, suggested ${castName(h.suggestedCastId)}` : ""}`}
-                        className={cn("relative block w-full overflow-hidden rounded-2xl bg-stage p-1 text-left", on && "outline-3 outline-accent")}
-                        style={c ? { border: `3px ${h.castId ? "solid" : "dashed"} ${colour.get(c)}` } : { border: "3px solid transparent" }}>
-                        <img src={h.cropUrl} alt="" loading="lazy" decoding="async" width={160} height={160} className={cn("aspect-square w-full rounded-xl object-contain", h.ignored && "opacity-35")} />
-                        <span className="mt-1 flex items-center justify-between gap-1 px-1 text-xs font-medium"><span>p{h.page}</span>{h.castId ? <span className="truncate">{castName(h.castId)}</span> : h.suggestedCastId ? <span className="truncate text-mute">{castName(h.suggestedCastId)}? {Math.round((h.suggestedScore ?? 0) * 100)}%</span> : h.ignored ? <span className="text-mute">ignored</span> : null}</span>
-                        {h.note && <span className="absolute left-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-surface text-ink shadow-card" title={h.note}><MessageSquare className="size-3.5" aria-hidden /><span className="sr-only">Comment: {h.note}</span></span>}
-                        {on && <span className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-full bg-brand text-on-brand"><Check className="size-4" aria-hidden /></span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+            <HeadToolbar
+              filter={filter} setFilter={setFilter} counts={counts} selected={sel.size}
+              targetName={target?.label ?? null} targetKey={target?.key ?? null}
+              suggestedShown={shown.filter((h) => !h.castId && !h.ignored && h.suggestedCastId).length}
+              canMatch={counts.tagged > 0} busy={busy}
+              commentOpen={commentOpen} setCommentOpen={setCommentOpen}
+              onTag={() => target && tagTo(target.cast.id)}
+              onIgnore={() => apply({ ignored: true, castId: null }, "Ignored {n}")}
+              onUntag={() => apply({ castId: null, ignored: false }, "Cleared {n}")}
+              onComment={(text) => apply({ note: text }, text.trim() ? "Comment saved on {n}" : "Comments removed from {n}")}
+              onPeek={() => sel.size === 1 && setPeek([...sel][0]!)}
+              onDeselect={() => setSel(new Set())}
+              onFind={() => { setMsg(null); suggest.mutate(undefined, { onSuccess: (r) => setMsg({ ok: true, text: `${r.suggested} heads matched, ${r.unassigned} left for you` }), onError: fail }); }}
+              onTune={() => runJob("tune")}
+              onConfirm={() => { const list = shown.filter((h) => h.suggestedCastId && !h.castId && !h.ignored); setLastChange(list.length); confirm.mutate(list, { onSuccess: (n) => setMsg({ ok: true, text: `Confirmed ${n} suggestions` }), onError: fail }); }}
+            />
+            {groups.length ? (
+              <HeadGrid groups={groups} sel={sel} colour={colour} castName={castName} onToggle={onToggle} animate={lastChange <= LAYOUT_ANIMATION_LIMIT} />
+            ) : (
+              <EmptyState icon={CheckCircle2}>{filter === "todo" ? "Every head is tagged or ignored. Check the Suggested and Tagged lists, then move on to Scenes." : "Nothing here."}</EmptyState>
             )}
           </div>
         </div>
       )}
+
+      <AnimatePresence>{peekHead && peekPage && <PagePeek page={peekPage} head={peekHead} onClose={() => setPeek(null)} />}</AnimatePresence>
     </div>
+  );
+}
+
+function ImportPanel({ busy, onImport, onClose }: { busy: boolean; onImport: (form: FormData) => void; onClose?: () => void }) {
+  const [name, setName] = useState("");
+  const files = useRef<HTMLInputElement>(null);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <motion.div variants={panelSlide} initial="hidden" animate="show" exit="exit" className="mb-6">
+      <Card>
+        <h2 className="mb-1 text-lg">Import a story</h2>
+        <p className="mb-4 text-sm text-mute">One PNG per page, in page order. Pages are kept exactly as they are.</p>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => {
+          e.preventDefault();
+          const list = files.current?.files;
+          if (!list?.length) return setErr("Choose the page PNG files first");
+          setErr(null);
+          const fd = new FormData();
+          fd.set("name", name.trim() || "New story");
+          [...list].forEach((f) => fd.append("pages", f));
+          onImport(fd);
+        }}>
+          <Field label="Story name"><input className={cn(fieldCls, "font-normal")} value={name} onChange={(e) => setName(e.target.value)} placeholder="For example Saleh's World Cup Dream" /></Field>
+          <Field label="Page images (PNG)"><input ref={files} type="file" accept="image/png" multiple className="min-h-11 max-w-72 py-2 text-sm font-normal" /></Field>
+          <Button type="submit" icon={Upload} loading={busy}>Import pages</Button>
+          {onClose && <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>}
+        </form>
+        {err && <p className="mt-2 text-sm font-medium text-bad">{err}</p>}
+      </Card>
+    </motion.div>
   );
 }
