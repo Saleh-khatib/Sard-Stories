@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
-import { Badge, Button, Card, Check, PageHeader, cn, rise, stagger } from "@/components/ui";
+import { Badge, Button, Card, Check, PageHeader, rise, stagger } from "@/components/ui";
 
 const SCENES = ["front", "side", "back"] as const;
 type Inputs = {
@@ -24,7 +24,7 @@ function Row({ ok, label, detail }: { ok: boolean; label: string; detail?: strin
   return (
     <li className="flex items-center gap-3 rounded-2xl bg-soft px-4 py-3">
       {ok ? <CheckCircle2 className="size-5 shrink-0 text-ok" aria-hidden /> : <XCircle className="size-5 shrink-0 text-bad" aria-hidden />}
-      <span className="font-semibold">{label}</span>
+      <span className="font-medium">{label}</span>
       <span className="ml-auto text-sm text-mute">{detail}</span>
     </li>
   );
@@ -81,10 +81,10 @@ export default function M1Page() {
 
   return (
     <>
-      <PageHeader title="Proof of concept" subtitle="Swap the hero for a real child on three scenes, compare models, and check that nothing outside the mask changes." />
+      <PageHeader title="Experiment" subtitle="Swap the hero for a real child on three test scenes, compare models, and check that nothing outside the mask changes." />
       <motion.div variants={stagger} initial="hidden" animate="show" className="grid gap-5 lg:grid-cols-2">
         <Card variants={rise}>
-          <h2 className="mb-1 text-xl font-semibold">1 · Your files</h2>
+          <h2 className="mb-1 text-2xl">1. Your files</h2>
           <p className="mb-4 text-sm text-mute">Read from the <code className="rounded bg-soft px-1">test-data</code> folder on this computer.</p>
           <ul className="space-y-2">
             {SCENES.map((s) => {
@@ -103,28 +103,28 @@ export default function M1Page() {
         </Card>
 
         <Card variants={rise}>
-          <h2 className="mb-4 text-xl font-semibold">2 · Run the experiment</h2>
+          <h2 className="mb-4 text-2xl">2. Run the experiment</h2>
           <div className="space-y-5">
             <fieldset>
-              <legend className="mb-2 text-sm font-bold text-mute">Scenes</legend>
+              <legend className="mb-2 text-sm font-medium text-mute">Scenes</legend>
               <div className="flex flex-wrap gap-2">{SCENES.map((s) => <Check key={s} label={s} checked={scenes.includes(s)} onChange={() => toggle(scenes, setScenes, s)} />)}</div>
             </fieldset>
             <fieldset>
-              <legend className="mb-2 text-sm font-bold text-mute">Models to compare</legend>
+              <legend className="mb-2 text-sm font-medium text-mute">Models to compare</legend>
               <div className="flex flex-wrap gap-2">{imageModels.map((m) => <Check key={m} label={m} checked={models.includes(m)} onChange={() => toggle(models, setModels, m)} />)}</div>
             </fieldset>
             <div>
-              <div className="mb-2 text-sm font-bold text-mute">Versions per scene</div>
-              <div className="inline-flex items-center gap-1 rounded-full bg-soft p-1">
-                <Button variant="ghost" size="sm" aria-label="Fewer versions" onClick={() => setCandidates((c) => Math.max(1, c - 1))} icon={Minus} className="size-9 !px-0" />
-                <span className="w-8 text-center text-lg font-bold" aria-live="polite">{candidates}</span>
-                <Button variant="ghost" size="sm" aria-label="More versions" onClick={() => setCandidates((c) => Math.min(4, c + 1))} icon={Plus} className="size-9 !px-0" />
+              <div className="mb-2 text-sm font-medium text-mute">Versions per scene</div>
+              <div className="inline-flex items-center gap-1 rounded-xl bg-soft p-1">
+                <Button variant="ghost" size="sm" aria-label="Fewer versions" onClick={() => setCandidates((c) => Math.max(1, c - 1))} icon={Minus} className="size-11 !px-0" />
+                <span className="w-8 text-center text-lg font-medium" aria-live="polite">{candidates}</span>
+                <Button variant="ghost" size="sm" aria-label="More versions" onClick={() => setCandidates((c) => Math.min(4, c + 1))} icon={Plus} className="size-11 !px-0" />
               </div>
             </div>
             <div className="rounded-2xl bg-soft p-4">
               <div className="text-sm text-mute">{scenes.length} scene(s) × {models.length} model(s) × {candidates} version(s)</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-display text-3xl font-semibold">{edits} edits</span>
+                <span className="text-xl font-medium">{edits} edits</span>
                 <span className="text-mute">about ${estimate.toFixed(2)}</span>
               </div>
               <p className="mt-1 text-xs text-mute">Estimate from your price table; the character sheet and judge calls add a little.</p>
@@ -135,26 +135,27 @@ export default function M1Page() {
           </div>
         </Card>
 
-        <Card variants={rise} className="lg:col-span-2">
-          <h2 className="mb-4 text-xl font-semibold">3 · Previous runs</h2>
-          {runs.length === 0 ? <p className="text-mute">No runs yet. Your first one will show up here.</p> : (
-            <ul className="grid gap-2 md:grid-cols-2">
-              {runs.map((r) => (
-                <li key={r.runId}>
-                  <Link href={`/m1/runs/${r.runId}`} className={cn("flex items-center gap-3 rounded-2xl bg-soft px-4 py-3 transition-colors hover:bg-brand/15")}>
-                    <span className="truncate font-semibold">{r.runId}</span>
-                    <span className="ml-auto flex items-center gap-2">
-                      <Badge tone={r.state === "done" ? "ok" : r.state === "error" ? "bad" : "info"} icon={r.state === "done" ? CheckCircle2 : r.state === "error" ? XCircle : Loader2}>{r.state}</Badge>
-                      <span className="text-sm text-mute">{r.done}/{r.total}</span>
-                      <ArrowRight className="size-4 text-mute" aria-hidden />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
       </motion.div>
+
+      <section className="mt-10 border-t border-line pt-6" aria-labelledby="runs-h">
+        <h2 id="runs-h" className="mb-4 text-2xl">3. Previous runs</h2>
+        {runs.length === 0 ? <p className="text-mute">No runs yet. Your first one will show up here.</p> : (
+          <ul className="grid gap-2 lg:grid-cols-2">
+            {runs.map((r) => (
+              <li key={r.runId}>
+                <Link href={`/m1/runs/${r.runId}`} className="flex min-h-14 items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:bg-soft">
+                  <span className="min-w-0 flex-1 truncate font-medium">{r.runId}</span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Badge tone={r.state === "done" ? "ok" : r.state === "error" ? "bad" : "info"} icon={r.state === "done" ? CheckCircle2 : r.state === "error" ? XCircle : Loader2}>{r.state}</Badge>
+                    <span className="text-sm text-mute">{r.done}/{r.total}</span>
+                    <ArrowRight className="size-4 text-mute" aria-hidden />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

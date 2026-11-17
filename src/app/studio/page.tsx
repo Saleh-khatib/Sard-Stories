@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Bookmark, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ZoomViewer } from "@/components/ZoomViewer";
-import { Badge, Button, Card, PageHeader, ProgressBar, Segmented, cn, fieldCls, rise, stagger } from "@/components/ui";
+import { Badge, Button, Card, Field, PageHeader, ProgressBar, Segmented, cn, fieldCls, rise, stagger } from "@/components/ui";
 import { SUPPORTED_RATIOS } from "@/pipeline/ratios";
 import type { StudioOptions } from "@/pipeline/studio";
 import type { BatchRec, JobRec, Preset, VersionRec } from "@/server/studio";
@@ -18,7 +18,7 @@ const SIZES = ["1K", "2K", "4K"] as const;
 const TOKENS: Record<string, number> = { "1K": 1120, "2K": 1120, "4K": 2000 };
 const fileUrl = (f: string) => `/api/files/out/studio/${f}`;
 const LS_KEY = "studio-options-v1";
-const select = cn(fieldCls, "rounded-full pr-8");
+const select = cn(fieldCls, "pr-8");
 
 const defaults = (s: Settings): StudioOptions => ({ mode: "enhance", model: s.enhance.model, ratio: "auto", size: s.enhance.size as StudioOptions["size"], versions: Math.max(1, s.enhance.candidates), prompt: "", improvePrompt: false });
 const safeName = (n: string) => n.replace(/\.[^.]+$/, "").replace(/[^\w-]+/g, "_");
@@ -153,18 +153,20 @@ export default function StudioPage() {
       <Card className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <Segmented id="studio-mode" value={opts.mode} onChange={(m) => set({ mode: m })} options={[{ value: "enhance", label: "Enhance / edit images", icon: Wand2 }, { value: "generate", label: "Generate", icon: Sparkles }]} />
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <select className={select} value={presetId} onChange={(e) => loadPreset(e.target.value)} aria-label="Presets">
-              <option value="">Presets…</option>
-              {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <Button variant="secondary" size="sm" icon={Bookmark} onClick={savePreset}>Save preset</Button>
-            {presetId && <Button variant="ghost" size="sm" icon={Trash2} onClick={deletePreset} aria-label="Delete preset">Delete</Button>}
+          <div className="ml-auto flex flex-wrap items-end gap-2">
+            <Field label="Preset">
+              <select className={select} value={presetId} onChange={(e) => loadPreset(e.target.value)}>
+                <option value="">None</option>
+                {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Field>
+            <Button variant="secondary" icon={Bookmark} onClick={savePreset}>Save preset</Button>
+            {presetId && <Button variant="ghost" icon={Trash2} onClick={deletePreset}>Delete preset</Button>}
           </div>
         </div>
 
         <div
-          className={cn("flex min-h-28 flex-wrap items-center gap-3 rounded-2xl border-2 border-dashed p-3 transition-colors", over ? "border-accent bg-accent/10" : "border-line bg-soft/60")}
+          className={cn("flex min-h-28 flex-wrap items-center gap-3 rounded-xl border-2 border-dashed p-3 transition-colors", over ? "border-accent bg-accent/10" : "border-ink/30 bg-transparent")}
           onDragOver={(e) => { e.preventDefault(); setOver(true); }}
           onDragLeave={() => setOver(false)}
           onDrop={(e) => { e.preventDefault(); setOver(false); addFiles(e.dataTransfer.files); }}
@@ -172,32 +174,34 @@ export default function StudioPage() {
           <AnimatePresence mode="popLayout">
             {picked.map((p) => (
               <motion.div key={p.id} layout initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} className="relative">
-                <img src={p.url} alt={p.file.name} className="size-20 rounded-xl object-cover shadow-card" />
+                <img src={p.url} alt={p.file.name} className="size-20 rounded-lg object-cover" />
                 <button onClick={() => setPicked((x) => x.filter((y) => y.id !== p.id))} className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-ink text-canvas" aria-label={`Remove ${p.file.name}`}><X className="size-3.5" aria-hidden /></button>
               </motion.div>
             ))}
           </AnimatePresence>
-          <Button variant="secondary" icon={ImagePlus} onClick={() => input.current?.click()} className="h-20 rounded-xl px-5">{opts.mode === "enhance" ? "Add images" : "Image refs"}</Button>
+          <Button variant="secondary" icon={ImagePlus} onClick={() => input.current?.click()}>{opts.mode === "enhance" ? "Add images" : "Image refs"}</Button>
           <input ref={input} type="file" multiple accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
           {picked.length === 0 && <span className="text-sm text-mute">{opts.mode === "enhance" ? "Drop several images here. Each one is enhanced separately." : "Optional: drop reference images to guide the generation."}</span>}
         </div>
 
-        <textarea className={cn(fieldCls, "min-h-28 w-full resize-y py-3")} aria-label="Prompt" placeholder={opts.mode === "enhance" ? "Optional: extra instructions, for example “keep the paper texture”" : "Describe your image…"} value={opts.prompt} onChange={(e) => set({ prompt: e.target.value })} />
+        <label className="grid gap-1.5 text-sm font-medium">Prompt<textarea className={cn(fieldCls, "min-h-28 w-full resize-y py-3 font-normal")} placeholder={opts.mode === "enhance" ? "Optional: extra instructions, for example “keep the paper texture”" : "Describe your image…"} value={opts.prompt} onChange={(e) => set({ prompt: e.target.value })} /></label>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select className={select} value={opts.model} onChange={(e) => set({ model: e.target.value })} aria-label="Model">{imageModels.map((m) => <option key={m}>{m}</option>)}</select>
-          <select className={select} value={opts.ratio} onChange={(e) => set({ ratio: e.target.value })} aria-label="Aspect ratio"><option value="auto">Auto ratio</option>{SUPPORTED_RATIOS.map((r) => <option key={r.label}>{r.label}</option>)}</select>
-          <select className={select} value={opts.size} onChange={(e) => set({ size: e.target.value as StudioOptions["size"] })} aria-label="Output size">{SIZES.map((s) => <option key={s}>{s}</option>)}</select>
-          <select className={select} value={opts.versions} onChange={(e) => set({ versions: Number(e.target.value) })} aria-label="Versions per image">{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} version{n > 1 ? "s" : ""}</option>)}</select>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Model"><select className={select} value={opts.model} onChange={(e) => set({ model: e.target.value })}>{imageModels.map((m) => <option key={m}>{m}</option>)}</select></Field>
+          <Field label="Aspect ratio"><select className={select} value={opts.ratio} onChange={(e) => set({ ratio: e.target.value })}><option value="auto">Auto</option>{SUPPORTED_RATIOS.map((r) => <option key={r.label}>{r.label}</option>)}</select></Field>
+          <Field label="Output size"><select className={select} value={opts.size} onChange={(e) => set({ size: e.target.value as StudioOptions["size"] })}>{SIZES.map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Field label="Versions per image"><select className={select} value={opts.versions} onChange={(e) => set({ versions: Number(e.target.value) })}>{[1, 2, 3, 4].map((n) => <option key={n} value={n}>{n} version{n > 1 ? "s" : ""}</option>)}</select></Field>
           {opts.mode === "generate" && (
-            <button type="button" role="switch" aria-checked={opts.improvePrompt} onClick={() => set({ improvePrompt: !opts.improvePrompt })} className={cn("inline-flex h-11 items-center gap-2 rounded-full border px-4 text-sm font-semibold transition-colors", opts.improvePrompt ? "border-transparent bg-accent text-on-accent" : "border-line bg-surface hover:bg-soft")}>
+            <button type="button" role="switch" aria-checked={opts.improvePrompt} onClick={() => set({ improvePrompt: !opts.improvePrompt })} className={cn("inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-medium transition-colors", opts.improvePrompt ? "border-transparent bg-brand text-on-brand" : "border-ink/30 hover:bg-soft")}>
               <Sparkles className="size-4" aria-hidden /> Improve prompt
             </button>
           )}
-          <span className="ml-auto text-sm text-mute">{jobCount} job{jobCount === 1 ? "" : "s"} × {opts.versions} · about ${estimate.toFixed(2)}</span>
-          <Button size="lg" icon={Sparkles} loading={busy} disabled={!canRun} onClick={run}>Generate</Button>
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            <span className="text-sm text-mute">{jobCount} job{jobCount === 1 ? "" : "s"} × {opts.versions} · about ${estimate.toFixed(2)}</span>
+            <Button size="lg" icon={Sparkles} loading={busy} disabled={!canRun} onClick={run}>Generate</Button>
+          </div>
         </div>
-        {error && <p className="text-sm font-semibold text-bad">{error}</p>}
+        {error && <p className="text-sm font-medium text-bad">{error}</p>}
       </Card>
 
       <AnimatePresence mode="wait">
@@ -209,13 +213,13 @@ export default function StudioPage() {
       </AnimatePresence>
 
       <section className="mt-8">
-        <h2 className="mb-3 text-xl font-semibold">History</h2>
+        <h2 className="mb-3 text-2xl">History</h2>
         {batches.length === 0 ? <p className="text-mute">Nothing yet.</p> : (
           <motion.ul variants={stagger} initial="hidden" animate="show" className="grid gap-2 md:grid-cols-2">
             {batches.map((b) => (
               <motion.li key={b.id} variants={rise}>
-                <button className="flex w-full items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-left transition-colors hover:bg-brand/15" onClick={() => { setCurrent(b); setApplyMsg(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
-                  <span className="font-semibold">{new Date(b.createdAt).toLocaleString()}</span>
+                <button className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left transition-colors hover:bg-soft" onClick={() => { setCurrent(b); setApplyMsg(null); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
+                  <span className="font-medium">{new Date(b.createdAt).toLocaleString()}</span>
                   <span className="ml-auto text-sm text-mute">{b.options.mode} · {b.jobs.length} job(s) · {b.options.size} · ${b.totalCostUsd.toFixed(2)}</span>
                 </button>
               </motion.li>
@@ -240,7 +244,7 @@ function BatchView({ b, scene, setScene, onChoose, onRetry, apply, download, dow
   return (
     <section className="mt-6 space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-xl font-semibold">{b.options.mode === "enhance" ? "Enhance" : "Generate"} · {new Date(b.createdAt).toLocaleTimeString()}</h2>
+        <h2 className="text-2xl">{b.options.mode === "enhance" ? "Enhance" : "Generate"} · {new Date(b.createdAt).toLocaleTimeString()}</h2>
         <Badge tone={b.state === "running" ? "info" : "ok"} icon={b.state === "running" ? Loader2 : CheckCircle2}>{b.state === "running" ? `${done}/${total} versions` : "done"}</Badge>
         <span className="text-sm text-mute">${b.totalCostUsd.toFixed(2)}</span>
         {b.state === "running" && <ProgressBar className="w-40" value={total ? (done / total) * 100 : 0} />}
@@ -256,14 +260,14 @@ function BatchView({ b, scene, setScene, onChoose, onRetry, apply, download, dow
               <Badge tone={job.state === "done" ? "ok" : job.state === "error" ? "bad" : "info"}>{job.state}</Badge>
               {job.refSizes[0] && <span className="text-sm text-mute">input {job.refSizes[0].join("×")}</span>}
               {job.selected !== null && (
-                <span className="ml-auto flex flex-wrap items-center gap-2">
+                <span className="ml-auto flex flex-wrap items-end gap-2">
                   <Button size="sm" icon={Download} onClick={() => download(job)}>Download chosen</Button>
-                  <select className={cn(select, "!h-9")} value={scene} onChange={(e) => setScene(e.target.value as Scene)} aria-label="Scene to replace">{SCENES.map((s) => <option key={s}>{s}</option>)}</select>
+                  <Field label="Replace scene"><select className={select} value={scene} onChange={(e) => setScene(e.target.value as Scene)}>{SCENES.map((s) => <option key={s}>{s}</option>)}</select></Field>
                   <Button size="sm" variant="secondary" onClick={() => apply(b, job, job.selected as number)}>Use as scene</Button>
                 </span>
               )}
             </div>
-            {job.error && <p className="text-sm font-semibold text-bad">{job.error}</p>}
+            {job.error && <p className="text-sm font-medium text-bad">{job.error}</p>}
             {failed && <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => onRetry(job)}>Retry the versions that failed</Button>}
             <motion.div variants={stagger} initial="hidden" animate="show" className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {Array.from({ length: b.options.versions }, (_, i) => i + 1).map((n) => {
@@ -271,11 +275,11 @@ function BatchView({ b, scene, setScene, onChoose, onRetry, apply, download, dow
                 return <VersionTile key={n} n={n} v={v} pending={job.state === "running" || job.state === "queued"} selected={job.selected === n} onChoose={() => onChoose(job, job.selected === n ? null : n)} onZoom={() => v?.file && onZoom({ src: fileUrl(v.file), label: `${job.name} · version ${n}`, compare: b.options.mode === "enhance" && job.refs[0] ? fileUrl(job.refs[0]) : undefined })} />;
               })}
             </motion.div>
-            {job.finalPrompt && b.options.mode === "generate" && <details className="text-sm text-mute"><summary className="cursor-pointer font-semibold">Prompt used</summary><p className="mt-1 whitespace-pre-wrap">{job.finalPrompt}</p></details>}
+            {job.finalPrompt && b.options.mode === "generate" && <details className="text-sm text-mute"><summary className="cursor-pointer font-medium">Prompt used</summary><p className="mt-1 whitespace-pre-wrap">{job.finalPrompt}</p></details>}
           </Card>
         );
       })}
-      {applyMsg && <p className="text-sm font-semibold">{applyMsg}</p>}
+      {applyMsg && <p className="text-sm font-medium">{applyMsg}</p>}
       <p className="text-sm text-mute">Enhancing regenerates the picture, so fine details can shift slightly. Check faces, text and edges at 100% before using a version as the new original.</p>
     </section>
   );
@@ -298,8 +302,8 @@ function VersionTile({ n, v, pending, selected, onChoose, onZoom }: { n: number;
       {v?.file && (
         <div className="space-y-1 px-1 pb-1 text-xs">
           <div className="flex items-center justify-between gap-1">
-            <span className="font-semibold">#{n} · {v.width}×{v.height}</span>
-            <button onClick={onChoose} aria-pressed={selected} className={cn("inline-flex h-8 items-center gap-1 rounded-full px-3 font-bold transition-colors", selected ? "bg-accent text-on-accent" : "border border-line hover:bg-soft")}>
+            <span className="font-medium">#{n} · {v.width}×{v.height}</span>
+            <button onClick={onChoose} aria-pressed={selected} className={cn("inline-flex h-11 items-center gap-1 md:h-9 rounded-lg px-3 font-medium transition-colors", selected ? "bg-brand text-on-brand" : "border border-line hover:bg-soft")}>
               {selected && <CheckCircle2 className="size-3.5" aria-hidden />}{selected ? "Chosen" : "Choose"}
             </button>
           </div>

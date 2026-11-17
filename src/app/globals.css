@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Design tokens: warm cream + playful orange + trust blue (from the ui-ux-pro-max colour/typography search). */
+/* Design tokens: dealt by the design-taste-frontend skill (stone ground, black ink, teal action; Instrument Sans + DM Mono). */
 @theme inline {
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
@@ -16,44 +16,54 @@
   --color-ok: var(--ok);
   --color-warn: var(--warn);
   --color-bad: var(--bad);
-  --font-sans: var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fredoka), var(--font-nunito), ui-sans-serif, system-ui, sans-serif;
-  --shadow-card: 0 1px 2px rgb(70 35 10 / 0.06), 0 10px 28px -14px rgb(70 35 10 / 0.22);
-  --shadow-pop: 0 2px 4px rgb(70 35 10 / 0.08), 0 18px 40px -16px rgb(70 35 10 / 0.35);
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-dm-mono), ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --shadow-card: none;
+  --shadow-pop: 0 8px 24px -12px rgb(10 10 10 / 0.35);
 }
 
+/* Palette dealt by the design-taste-frontend skill (start.mjs deal, "putty-black-teal"); the --p-* block is as printed. */
+:root {
+  --p-bg: #dedad3; --p-surface: #d3cec6; --p-ink: #0a0a0a; --p-muted: #55514c;
+  --p-accent: #256f82; --p-accent-ink: #ffffff; --p-action: #256f82; --p-action-ink: #ffffff;
+  --p-inv-bg: #0a0a0a; --p-inv-surface: #151515; --p-inv-ink: #dedad3; --p-inv-muted: #84827e;
+  --p-inv-accent: #256f82; --p-inv-accent-ink: #ffffff; --p-inv-action: #256f82; --p-inv-action-ink: #ffffff;
+}
+
+/* App tokens read the palette. Light is the default; dark follows the system and uses the palette's inverse set. */
 :root {
   color-scheme: light;
-  --canvas: #fff7ed;
-  --surface: #ffffff;
-  --soft: #fff0de;
-  --ink: #2a1a10;
-  --mute: #6b5444;
-  --line: #f1d9bf;
-  --brand: #f97316;
-  --brand-hover: #ea6a0a;
-  --on-brand: #2a1a10;
-  --accent: #2563eb;
-  --on-accent: #ffffff;
-  --ok: #15803d;
-  --warn: #b45309;
-  --bad: #dc2626;
+  --canvas: var(--p-bg);
+  --surface: var(--p-surface);
+  --soft: #c8c3ba;
+  --ink: var(--p-ink);
+  --mute: #3d3a36;
+  --line: rgb(10 10 10 / 0.18);
+  --brand: var(--p-action);
+  --brand-hover: #1c5a69;
+  --on-brand: var(--p-action-ink);
+  --accent: var(--p-accent);
+  --on-accent: var(--p-accent-ink);
+  --ok: #14532d;
+  --warn: #7c2d12;
+  --bad: #991b1b;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
-    --canvas: #17110c;
-    --surface: #211812;
-    --soft: #2c2018;
-    --ink: #f8ebdd;
-    --mute: #c2a892;
-    --line: #3b2b20;
-    --brand: #fb923c;
-    --brand-hover: #fdab68;
-    --on-brand: #1a0f08;
-    --accent: #60a5fa;
-    --on-accent: #0b1220;
+    --canvas: var(--p-inv-bg);
+    --surface: var(--p-inv-surface);
+    --soft: #222222;
+    --ink: var(--p-inv-ink);
+    --mute: #b4b1ab;
+    --line: rgb(222 218 211 / 0.18);
+    --brand: #3b93ab;
+    --brand-hover: #55a6bc;
+    --on-brand: #04161b;
+    --accent: #5fb3c8;
+    --on-accent: #04161b;
     --ok: #4ade80;
     --warn: #fbbf24;
     --bad: #f87171;
@@ -62,10 +72,10 @@
 
 html { background: var(--canvas); }
 body { @apply bg-canvas font-sans text-ink antialiased; font-size: 16px; line-height: 1.55; }
-h1, h2, h3 { @apply font-display; letter-spacing: -0.01em; }
+h1, h2, h3 { @apply font-display; font-weight: 500; letter-spacing: -0.02em; }
 button, [role="button"], select, summary, label[for], input[type="checkbox"], input[type="file"] { cursor: pointer; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
-::selection { background: color-mix(in srgb, var(--brand) 35%, transparent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; transition: none; }
+::selection { background: color-mix(in srgb, var(--brand) 30%, transparent); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }

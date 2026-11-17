@@ -76,6 +76,26 @@ export const MaskingSchema = z.object({
   maskThreshold: z.number().int().min(1).max(255).default(128),
   sharpnessRingPx: z.number().int().min(1).default(64),
   qaMaxSidePx: z.number().int().default(1024),
+  // Local masking sidecar (fine-tuned head detector + SAM 2). Model files are configured on the sidecar itself.
+  sidecarUrl: z.string().default("http://127.0.0.1:8765"),
+  headScoreMin: z.number().min(0).max(1).default(0.3),
+  headNmsIou: z.number().min(0).max(1).default(0.5),
+  headMinWidthPct: z.number().min(0).default(3),
+  headGrowPct: z.number().min(0).default(12),
+  // Cast matching: a head is suggested for a character when its best match to that character's tagged heads is at least this similar
+  // and beats the next character by the margin. Everything below stays unassigned for the author.
+  castMatchMin: z.number().min(-1).max(1).default(0.5),
+  castMatchMargin: z.number().min(0).max(1).default(0.04),
+  // Page structure priors: the hero is often the largest head on a page and appears once per page.
+  castLargestBoost: z.number().min(0).max(1).default(0.2),
+  castPagePenalty: z.number().min(0).max(1).default(0.2),
+  // Tuning on a handful of tags made matching worse in testing, so it needs this many tagged heads first.
+  castTuneMinTagged: z.number().int().min(2).default(40),
+  // Which age sheet a variant uses: up to childMaxYears is the child sheet, up to teenMaxYears the teen sheet, above that the adult sheet.
+  castChildMaxYears: z.number().int().min(1).default(12),
+  castTeenMaxYears: z.number().int().min(2).default(19),
+  castProjectionDim: z.number().int().min(8).default(128),
+  castFitEpochs: z.number().int().min(10).default(300),
 });
 
 export const QaSchema = z.object({

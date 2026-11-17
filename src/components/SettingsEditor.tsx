@@ -37,7 +37,7 @@ export function Field({ value, onChange, path, modelSuggestions }: Props) {
 
   const row = (control: React.ReactNode, wide = false) => (
     <label className={cn("grid items-start gap-2 text-sm", wide ? "" : "md:grid-cols-[210px_1fr] md:gap-4")}>
-      <span className="pt-2 font-semibold capitalize text-mute">{words(key)}</span>
+      <span className="pt-2 font-medium capitalize text-mute">{words(key)}</span>
       {control}
     </label>
   );

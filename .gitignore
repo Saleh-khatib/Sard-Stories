@@ -15,3 +15,8 @@ out/m2/*/*/
 storage/scenes/
 storage/stories/
 out/pdf-*
+out/face-test/
+sidecar/.venv/
+sidecar/__pycache__/
+out/local-test*/
+storage/models/

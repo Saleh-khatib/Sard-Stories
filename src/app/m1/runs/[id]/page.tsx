@@ -26,7 +26,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
     return () => { stop = true; };
   }, [id]);
 
-  const back = <Link href="/m1" className="mb-3 inline-flex items-center gap-1 text-sm font-semibold text-mute hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Experiment</Link>;
+  const back = <Link href="/m1" className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-mute hover:text-ink"><ArrowLeft className="size-4" aria-hidden /> Experiment</Link>;
   if (missing) return <>{back}<p>Run not found.</p></>;
   if (!status) return <div className="flex items-center gap-2 text-mute"><Loader2 className="size-4 animate-spin" aria-hidden /> Loading…</div>;
   const pct = status.total ? (status.done / status.total) * 100 : 0;
@@ -49,8 +49,8 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
       {status.state === "done" && (
         <Card className="overflow-hidden !p-0">
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
-            <span className="font-semibold">Report</span>
-            <a className="inline-flex items-center gap-1 text-sm font-semibold text-accent hover:underline" href={reportUrl} target="_blank" rel="noreferrer">Open in a new tab <ExternalLink className="size-4" aria-hidden /></a>
+            <span className="font-medium">Report</span>
+            <a className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline" href={reportUrl} target="_blank" rel="noreferrer">Open in a new tab <ExternalLink className="size-4" aria-hidden /></a>
           </div>
           <iframe src={reportUrl} title="M1 report" className="h-[80vh] w-full bg-white" />
         </Card>

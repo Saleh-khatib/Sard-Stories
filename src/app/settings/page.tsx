@@ -60,9 +60,9 @@ export default function SettingsPage() {
           {tab === "connection" && conn && (
             <Card className="space-y-4">
               <div className="grid gap-3 md:grid-cols-3">
-                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-bold text-mute">Project</div><div className="font-semibold">{conn.project || "not set"}</div></div>
-                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-bold text-mute">Location</div><div className="font-semibold">{conn.location}</div></div>
-                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-bold text-mute">Credentials</div><div className="font-semibold">{conn.credentials}</div></div>
+                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-semibold text-mute">Project</div><div className="font-medium">{conn.project || "not set"}</div></div>
+                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-semibold text-mute">Location</div><div className="font-medium">{conn.location}</div></div>
+                <div className="rounded-2xl bg-soft p-4"><div className="text-xs font-semibold text-mute">Credentials</div><div className="font-medium">{conn.credentials}</div></div>
               </div>
               <p className="text-sm text-mute">Keys are never typed or shown here. Locally the server uses your <code className="rounded bg-soft px-1">gcloud auth application-default login</code>; on a server, set GOOGLE_APPLICATION_CREDENTIALS in its environment. Empty fields below fall back to .env.</p>
               <Button variant="secondary" icon={PlugZap} loading={check === "running"} onClick={runCheck}>Test connection (one tiny request per model)</Button>
@@ -70,7 +70,7 @@ export default function SettingsPage() {
                 <ul className="space-y-2">
                   {check.map((r) => (
                     <li key={r.model + r.kind} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-soft px-4 py-3 text-sm">
-                      <span className="font-semibold">{r.model}</span>
+                      <span className="font-medium">{r.model}</span>
                       <span className="text-mute">{r.kind}</span>
                       <Badge tone={r.ok ? "ok" : "bad"} icon={r.ok ? CheckCircle2 : XCircle}>{r.ok ? "available" : "failed"}</Badge>
                       <span className="text-mute">{r.detail}</span>
@@ -90,12 +90,12 @@ export default function SettingsPage() {
       <div className="sticky bottom-20 z-30 mt-5 md:bottom-4">
         <AnimatePresence>
           {(dirty || msg) && (
-            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={{ type: "spring", stiffness: 380, damping: 32 }} className="flex flex-wrap items-center gap-3 rounded-full border border-line bg-surface px-4 py-3 shadow-pop">
+            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={{ type: "spring", stiffness: 380, damping: 32 }} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3 shadow-pop">
               <Button icon={Save} onClick={save} disabled={!dirty}>Save</Button>
               <Button variant="ghost" icon={RotateCcw} onClick={() => { setSettings({ ...settings, [tab]: defaults[tab] }); setDirty(true); }}>Reset {LABEL[tab].toLowerCase()}</Button>
               <Button variant="ghost" onClick={() => void load()}>Discard</Button>
-              {dirty && <span className="text-sm font-semibold text-warn">Unsaved changes</span>}
-              {msg && <span className={msg.ok ? "text-sm font-semibold text-ok" : "text-sm font-semibold text-bad"}>{msg.text.join(" · ")}</span>}
+              {dirty && <span className="text-sm font-medium text-warn">Unsaved changes</span>}
+              {msg && <span className={msg.ok ? "text-sm font-medium text-ok" : "text-sm font-medium text-bad"}>{msg.text.join(" · ")}</span>}
             </motion.div>
           )}
         </AnimatePresence>

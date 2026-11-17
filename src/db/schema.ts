@@ -102,3 +102,57 @@ export const orderScenes = sqliteTable("order_scenes", {
   orderId: text("order_id").notNull().references(() => orders.id),
   sceneId: text("scene_id").notNull().references(() => scenes.id),
 });
+
+/** A story is a set of page images. Cast members are the people in it; every detected head belongs to at most one. */
+export const stories = sqliteTable("stories", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Learned projection (rows x dim) fitted from the author's tagging, used to compare heads. */
+  projection: text("projection", { mode: "json" }).$type<number[][] | null>(),
+  detectedAt: text("detected_at"),
+  createdAt: text("created_at").notNull(),
+});
+
+export const storyPages = sqliteTable("story_pages", {
+  id: text("id").primaryKey(),
+  storyId: text("story_id").notNull().references(() => stories.id),
+  number: integer("number").notNull(),
+  imagePath: text("image_path").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+});
+
+export const castMembers = sqliteTable("cast_members", {
+  id: text("id").primaryKey(),
+  storyId: text("story_id").notNull().references(() => stories.id),
+  name: text("name").notNull(),
+  /** Token used in orders, e.g. hero, dad, friend1. */
+  tag: text("tag").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  /** A variant (for example "Saleh at 16") points at its person (the group "Saleh"). Persons have no parent. */
+  parentId: text("parent_id"),
+  ageYears: integer("age_years"),
+  /** What the author wants to remember: outfit, hair, "scar on the left cheek", why this is not the same boy as page 12... */
+  notes: text("notes"),
+});
+
+export const headDetections = sqliteTable("head_detections", {
+  id: text("id").primaryKey(),
+  storyId: text("story_id").notNull().references(() => stories.id),
+  pageId: text("page_id").notNull().references(() => storyPages.id),
+  kind: text("kind").notNull().default("head"),
+  box: text("box", { mode: "json" }).$type<[number, number, number, number]>().notNull(),
+  score: real("score").notNull(),
+  maskPath: text("mask_path").notNull(),
+  cropPath: text("crop_path").notNull(),
+  embedding: text("embedding", { mode: "json" }).$type<number[]>().notNull(),
+  /** Confirmed by the author. */
+  castId: text("cast_id").references(() => castMembers.id),
+  /** Suggested by similarity, waiting for the author. */
+  suggestedCastId: text("suggested_cast_id").references(() => castMembers.id),
+  suggestedScore: real("suggested_score"),
+  /** Background crowd or something the author does not want swapped. */
+  ignored: integer("ignored", { mode: "boolean" }).notNull().default(false),
+  /** Author's comment on this head, passed along to image generation. */
+  note: text("note"),
+});

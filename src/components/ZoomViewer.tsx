@@ -38,7 +38,7 @@ export function ZoomViewer({ src, label, compareSrc, onClose }: Props) {
   return (
     <motion.div role="dialog" aria-modal="true" aria-label={label ?? "Image viewer"} className="fixed inset-0 z-50 flex flex-col bg-black/90 text-white" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm">
-        <span className="mr-1 max-w-[50vw] truncate font-semibold">{label}</span>
+        <span className="mr-1 max-w-[50vw] truncate font-medium">{label}</span>
         {natural && <span className="text-xs text-white/60">{natural[0]}×{natural[1]} px</span>}
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <Button size="sm" variant={zoom === "fit" ? "primary" : "secondary"} icon={Maximize2} onClick={() => setZoom("fit")} className={zoom === "fit" ? "" : "!bg-white/10 !text-white !border-white/20"}>Fit</Button>

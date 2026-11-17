@@ -191,7 +191,7 @@ export default function TagPage() {
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="space-y-3 !p-4 xl:col-span-2">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Scenes</h2>
+            <h2 className="text-2xl">Scenes</h2>
             <Button size="sm" variant="secondary" icon={ImagePlus} onClick={() => upload.current?.click()}>Add PNG</Button>
             <input ref={upload} type="file" accept="image/png" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void addScene(f); e.target.value = ""; }} />
           </div>
@@ -199,8 +199,8 @@ export default function TagPage() {
           <ul className="flex flex-wrap gap-2">
             {scenes.map((s) => (
               <li key={s.id}>
-                <button onClick={() => setSceneId(s.id)} aria-pressed={s.id === sceneId} className={cn("w-full min-w-44 rounded-2xl px-3 py-2 text-left transition-colors", s.id === sceneId ? "bg-brand/20 ring-2 ring-brand" : "bg-soft hover:bg-brand/10")}>
-                  <div className="truncate font-semibold">{s.name}</div>
+                <button onClick={() => setSceneId(s.id)} aria-pressed={s.id === sceneId} className={cn("w-full min-h-14 min-w-44 rounded-xl px-3 py-2 text-left transition-colors", s.id === sceneId ? "border border-brand ring-2 ring-brand" : "border border-ink/30 hover:bg-soft")}>
+                  <div className="truncate font-medium">{s.name}</div>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-mute">
                     {s.width}×{s.height}
                     {s.instances === 0 ? <Badge tone="warn" icon={AlertTriangle}>needs tagging</Badge> : <Badge tone="ok" icon={CheckCircle2}>{s.instances} tagged</Badge>}
@@ -213,19 +213,19 @@ export default function TagPage() {
 
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1 rounded-full bg-soft p-1" role="toolbar" aria-label="Tools">
+            <div className="flex flex-wrap gap-1 rounded-xl border border-ink/30 p-1" role="toolbar" aria-label="Tools">
               {TOOLS.map((t) => (
-                <button key={t.id} onClick={() => setTool(t.id)} aria-pressed={tool === t.id} title={`${t.label} (${t.key})`} className={cn("inline-flex h-10 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors", tool === t.id ? "bg-surface shadow-card" : "text-mute hover:text-ink")}>
+                <button key={t.id} onClick={() => setTool(t.id)} aria-pressed={tool === t.id} title={`${t.label} (${t.key})`} className={cn("inline-flex h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-medium transition-colors md:h-10", tool === t.id ? "bg-brand text-on-brand" : "text-mute hover:text-ink")}>
                   <t.icon className="size-4" aria-hidden /> <span className="hidden sm:inline">{t.label}</span>
                 </button>
               ))}
             </div>
             <Button variant="ghost" size="sm" icon={Undo2} disabled={!ops.length} onClick={() => commit(ops.slice(0, -1))} title="Undo (Ctrl/⌘ Z)">Undo</Button>
             <Button variant="ghost" size="sm" icon={RotateCcw} disabled={!ops.length} onClick={() => commit([])}>Clear</Button>
-            <label className="ml-auto flex items-center gap-2 text-sm font-semibold text-mute">Brush
+            <label className="ml-auto flex min-h-11 items-center gap-2 text-sm font-medium text-mute">Brush
               <input type="range" min={4} max={Math.max(120, Math.round((scene?.width ?? 1000) * 0.08))} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="w-24 accent-[var(--accent)]" aria-label="Brush size" />
             </label>
-            <label className="flex items-center gap-2 text-sm font-semibold text-mute" title="How far the click-to-mask outline grows beyond the head, so no hair is left outside">Margin {growPct}%
+            <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-mute" title="How far the click-to-mask outline grows beyond the head, so no hair is left outside">Margin {growPct}%
               <input type="range" min={0} max={30} value={growPct} onChange={(e) => changeGrow(Number(e.target.value))} className="w-24 accent-[var(--accent)]" aria-label="Outline margin" />
             </label>
           </div>
@@ -248,15 +248,15 @@ export default function TagPage() {
 
         <Card className="h-fit space-y-4 !p-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold">Instances</h2>
+            <h2 className="text-2xl">Instances</h2>
             <Button size="sm" variant="secondary" icon={Plus} onClick={() => void select("new")}>New</Button>
           </div>
           <ul className="space-y-1.5">
             {detail?.instances.map((i) => (
               <li key={i.id}>
-                <button onClick={() => void select(i)} className={cn("flex w-full items-center gap-2 rounded-2xl px-3 py-2 text-left text-sm transition-colors", selected === i.id ? "bg-brand/20" : "bg-soft hover:bg-brand/10")}>
+                <button onClick={() => void select(i)} className={cn("flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm transition-colors", selected === i.id ? "border border-brand ring-2 ring-brand" : "border border-ink/30 hover:bg-soft")}>
                   <span className="size-3 shrink-0 rounded-full" style={{ background: colorFor.get(i.id) ?? MASK_COLOR }} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate font-semibold">{KIND_LABEL[i.kind]}{i.kind === "character" ? ` · ${i.ageStage} · ${i.view}` : i.kind === "art_text" ? ` · “${i.originalWords}”` : ""}</span>
+                  <span className="min-w-0 flex-1 truncate font-medium">{KIND_LABEL[i.kind]}{i.kind === "character" ? ` · ${i.ageStage} · ${i.view}` : i.kind === "art_text" ? ` · “${i.originalWords}”` : ""}</span>
                 </button>
               </li>
             ))}
@@ -264,27 +264,27 @@ export default function TagPage() {
           </ul>
 
           <div className="space-y-3 border-t border-line pt-4">
-            <h3 className="font-semibold">{selected === "new" ? "New instance" : "Edit instance"}</h3>
+            <h3 className="font-medium">{selected === "new" ? "New instance" : "Edit instance"}</h3>
             <Segmented id="kind" value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} options={[{ value: "character", label: "Character" }, { value: "art_text", label: "Art text" }, { value: "fixed_person", label: "Fixed" }]} className="w-full" />
             {draft.kind === "fixed_person" && <p className="text-xs text-mute">A real person who must never change (a teammate, a coach). No edit mask may touch this one.</p>}
             {draft.kind !== "fixed_person" && (
-              <label className="block text-sm"><span className="mb-1 block font-semibold text-mute">Character slot</span>
+              <label className="block text-sm"><span className="mb-1 block font-medium text-mute">Character slot</span>
                 <input className={cn(fieldCls, "w-full")} value={draft.slotKey} onChange={(e) => setDraft({ ...draft, slotKey: e.target.value })} />
               </label>
             )}
             {draft.kind === "character" && (
               <div className="grid grid-cols-2 gap-3">
-                <label className="block text-sm"><span className="mb-1 block font-semibold text-mute">Age stage</span>
+                <label className="block text-sm"><span className="mb-1 block font-medium text-mute">Age stage</span>
                   <select className={cn(fieldCls, "w-full")} value={draft.ageStage} onChange={(e) => setDraft({ ...draft, ageStage: e.target.value })}>{["child", "teen", "adult"].map((a) => <option key={a}>{a}</option>)}</select></label>
-                <label className="block text-sm"><span className="mb-1 block font-semibold text-mute">View</span>
+                <label className="block text-sm"><span className="mb-1 block font-medium text-mute">View</span>
                   <select className={cn(fieldCls, "w-full")} value={draft.view} onChange={(e) => setDraft({ ...draft, view: e.target.value })}>{["front", "side", "back"].map((a) => <option key={a}>{a}</option>)}</select></label>
               </div>
             )}
             {needsWords && (
               <>
-                <label className="block text-sm"><span className="mb-1 block font-semibold text-mute">Words drawn now</span>
+                <label className="block text-sm"><span className="mb-1 block font-medium text-mute">Words drawn now</span>
                   <input className={cn(fieldCls, "w-full")} placeholder="ALI 7" value={draft.originalWords} onChange={(e) => setDraft({ ...draft, originalWords: e.target.value })} /></label>
-                <label className="block text-sm"><span className="mb-1 block font-semibold text-mute">New words</span>
+                <label className="block text-sm"><span className="mb-1 block font-medium text-mute">New words</span>
                   <input className={cn(fieldCls, "w-full")} placeholder="{HERO} 7" value={draft.newWordsTemplate} onChange={(e) => setDraft({ ...draft, newWordsTemplate: e.target.value })} />
                   <span className="mt-1 block text-xs text-mute">{"{HERO}"} is the child's name in capitals, {"{hero}"} as typed.</span></label>
               </>
@@ -292,14 +292,14 @@ export default function TagPage() {
 
             {preview && (
               <div className="rounded-2xl bg-soft p-3 text-sm">
-                <div className="font-semibold">What the model will see</div>
+                <div className="font-medium">What the model will see</div>
                 <div className="text-mute">Crop {preview.cropWidth}×{preview.cropHeight} px, ratio {preview.box.ratio}, output {preview.outputSize}</div>
               </div>
             )}
 
             <AnimatePresence>
               {msg && (
-                <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status" className={cn("flex gap-2 rounded-2xl p-3 text-sm font-semibold", msg.ok ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad")}>
+                <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="status" className={cn("flex gap-2 rounded-2xl p-3 text-sm font-medium", msg.ok ? "bg-ok/15 text-ok" : "bg-bad/15 text-bad")}>
                   {msg.ok ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden /> : <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />}{msg.text}
                 </motion.p>
               )}

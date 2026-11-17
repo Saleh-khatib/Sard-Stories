@@ -186,10 +186,10 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
         </Layer>
       </Stage>
 
-      {busy && <div className="absolute inset-0 grid place-items-center bg-black/25 text-sm font-semibold text-white">Finding the outline…</div>}
-      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-surface/90 p-1 shadow-card backdrop-blur">
+      {busy && <div className="absolute inset-0 grid place-items-center bg-black/25 text-sm font-medium text-white">Finding the outline…</div>}
+      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-surface p-1">
         <Button size="sm" variant="ghost" icon={ZoomOut} aria-label="Zoom out" className="size-9 !px-0" onClick={() => zoomAt(1 / 1.25, size.w / 2, size.h / 2)} />
-        <span className="w-12 text-center text-xs font-bold">{Math.round(view.scale * 100)}%</span>
+        <span className="w-12 text-center text-xs font-semibold">{Math.round(view.scale * 100)}%</span>
         <Button size="sm" variant="ghost" icon={ZoomIn} aria-label="Zoom in" className="size-9 !px-0" onClick={() => zoomAt(1.25, size.w / 2, size.h / 2)} />
         <Button size="sm" variant="ghost" icon={Maximize2} aria-label="Fit to window" className="size-9 !px-0" onClick={fit} />
       </div>

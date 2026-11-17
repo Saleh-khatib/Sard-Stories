@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = ["out/m1", "out/studio", "storage/scenes", "test-data/scenes", "test-data/masks", "test-data/m2"];
+const ALLOWED = ["out/m1", "out/studio", "storage/scenes", "storage/stories", "test-data/scenes", "test-data/masks", "test-data/m2"];
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", json: "application/json", html: "text/html; charset=utf-8" };
 
 export async function GET(_req: Request, { params }: { params: Promise<{ path: string[] }> }) {
