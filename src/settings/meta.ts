@@ -16,6 +16,7 @@ export const TAB_META: Record<SettingsTab, { label: string; intro: string }> = {
   qa: { label: "Quality checks", intro: "Thresholds an edit must pass before it is used. Art text also needs an exact OCR read-back, always." },
   queue: { label: "Queue", intro: "How rendering jobs are queued." },
   prompts: { label: "Prompts", intro: "The text sent to the models. Words in {braces} are filled in for each order." },
+  stories: { label: "Stories", intro: "The choices the Create Story wizard offers for a story's settings." },
 };
 
 /** Paths edited as one value (a table or a list), not field by field. */
@@ -92,6 +93,13 @@ export const FIELD_META: Record<string, FieldMeta> = {
 
   "queue.name": { label: "Queue name", hint: "The Redis queue the worker reads." },
   "queue.sceneConcurrency": { label: "Scenes rendered at once", hint: "1 to 8." },
+
+  "stories.artStyles": { label: "Art styles" },
+  "stories.ageRanges": { label: "Age ranges", hint: "From-to in years, for example 3-5." },
+  "stories.languages": { label: "Languages" },
+  "stories.rtlLanguages": { label: "Right-to-left languages", hint: "Stories in these read right to left, so page 1 is on the right." },
+  "stories.tags": { label: "Tags" },
+  "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
 
   "prompts.characterSheet": { label: "Character sheet", section: "Character sheets" },
   "prompts.ageSheet": { label: "Age sheet", section: "Character sheets" },

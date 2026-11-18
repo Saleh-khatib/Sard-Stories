@@ -9,6 +9,7 @@ import { stageForAge, suggestCast } from "../pipeline/cast";
 import { embedHeads, findHeads, fitProjection } from "../pipeline/sidecar";
 import { STORAGE_ROOT } from "../orders/service";
 import type { MaskingSettings } from "../settings/schema";
+import { appendEvent } from "../stories/events";
 import { ValidationError } from "./scenes";
 
 export const storiesRoot = (root = STORAGE_ROOT) => join(root, "stories");
@@ -33,8 +34,10 @@ export async function createStory(db: Db, a: { name: string; pages: { number: nu
     await writeFile(imagePath, p.data);
     rows.push({ id: `${storyId}-p${p.number}`, storyId, number: p.number, imagePath, width: meta.width ?? 0, height: meta.height ?? 0 });
   }
-  await db.insert(stories).values({ id: storyId, name, createdAt: new Date().toISOString() });
+  const at = new Date().toISOString();
+  await db.insert(stories).values({ id: storyId, name, createdAt: at, updatedAt: at, status: "draft", draftVersion: 1 });
   await db.insert(storyPages).values(rows);
+  await appendEvent(db, { storyId, storyName: name, action: "created", version: 1, summary: `Imported with ${rows.length} pages` });
   return { id: storyId, name, pages: rows.length };
 }
 
@@ -103,7 +106,15 @@ export async function getStory(db: Db, storyId: string, settings?: MaskingSettin
   };
 }
 
-export async function addCast(db: Db, storyId: string, a: { name: string; tag?: string; parentId?: string | null; ageYears?: number | null; notes?: string | null }) {
+type Role = "main" | "secondary" | null;
+
+/** One main character per story: making one main makes any other main secondary. Roles belong to persons, not ages. */
+async function claimMain(db: Db, storyId: string, castId: string) {
+  const mains = (await db.select().from(castMembers).where(eq(castMembers.storyId, storyId))).filter((c) => c.role === "main" && c.id !== castId);
+  for (const m of mains) await db.update(castMembers).set({ role: "secondary" }).where(eq(castMembers.id, m.id));
+}
+
+export async function addCast(db: Db, storyId: string, a: { name: string; tag?: string; parentId?: string | null; ageYears?: number | null; notes?: string | null; role?: Role }) {
   const name = a.name.trim();
   if (!name) throw new ValidationError("Give the character a name", 400);
   const existing = await db.select().from(castMembers).where(eq(castMembers.storyId, storyId));
@@ -114,14 +125,16 @@ export async function addCast(db: Db, storyId: string, a: { name: string; tag?: 
   const base = a.tag?.trim() || (parent ? `${parent.tag}${a.ageYears ?? existing.filter((c) => c.parentId === parent.id).length + 1}` : slug(name).replace(/-/g, ""));
   const tag = base.replace(/[{}\s]/g, "").toLowerCase();
   if (existing.some((c) => c.tag === tag)) throw new ValidationError(`The tag {${tag}} is already used`, 409);
-  const row = { id: id("cast"), storyId, name, tag, sortOrder: existing.length, parentId: parent?.id ?? null, ageYears: a.ageYears ?? null, notes: a.notes?.trim() || null };
+  if (a.role && parent) throw new ValidationError("Roles are set on the character, not on one of its ages", 400);
+  const row = { id: id("cast"), storyId, name, tag, sortOrder: existing.length, parentId: parent?.id ?? null, ageYears: a.ageYears ?? null, notes: a.notes?.trim() || null, role: a.role ?? null };
   await db.insert(castMembers).values(row);
+  if (row.role === "main") await claimMain(db, storyId, row.id);
   // The first age under a character takes over the heads already tagged to the character itself.
   if (parent && !existing.some((c) => c.parentId === parent.id)) await db.update(headDetections).set({ castId: row.id }).where(eq(headDetections.castId, parent.id));
   return row;
 }
 
-export async function updateCast(db: Db, castId: string, a: { name?: string; tag?: string; notes?: string | null; ageYears?: number | null }) {
+export async function updateCast(db: Db, castId: string, a: { name?: string; tag?: string; notes?: string | null; ageYears?: number | null; role?: Role }) {
   const [c] = await db.select().from(castMembers).where(eq(castMembers.id, castId)).limit(1);
   if (!c) throw new ValidationError("Character not found", 404);
   const name = a.name?.trim() || c.name;
@@ -130,7 +143,10 @@ export async function updateCast(db: Db, castId: string, a: { name?: string; tag
   const clash = (await db.select().from(castMembers).where(eq(castMembers.storyId, c.storyId))).some((o) => o.id !== castId && o.tag === tag);
   if (clash) throw new ValidationError(`The tag {${tag}} is already used`, 409);
   if (a.ageYears != null && (!Number.isInteger(a.ageYears) || a.ageYears < 0 || a.ageYears > 120)) throw new ValidationError("Age must be a whole number of years", 400);
-  await db.update(castMembers).set({ name, tag, notes: a.notes === undefined ? c.notes : a.notes?.trim() || null, ageYears: a.ageYears === undefined ? c.ageYears : a.ageYears }).where(eq(castMembers.id, castId));
+  if (a.role && c.parentId) throw new ValidationError("Roles are set on the character, not on one of its ages", 400);
+  const role = a.role === undefined ? c.role : a.role;
+  await db.update(castMembers).set({ name, tag, notes: a.notes === undefined ? c.notes : a.notes?.trim() || null, ageYears: a.ageYears === undefined ? c.ageYears : a.ageYears, role }).where(eq(castMembers.id, castId));
+  if (role === "main") await claimMain(db, c.storyId, castId);
 }
 
 /** Removing a character (and the ages under it) unassigns its heads; it never deletes detections. */

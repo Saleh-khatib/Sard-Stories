@@ -185,6 +185,16 @@ export const PromptsSchema = z.object({
   styleNotes: z.string().default("soft children's picture-book illustration, clean outlines, warm colours"),
 });
 
+/** The choices the Create Story wizard offers. Lists, so adding an art style or a language needs no code change. */
+export const StoriesSchema = z.object({
+  artStyles: z.array(z.string()).default(["Watercolour", "Cartoon", "Painted", "Line art"]),
+  ageRanges: z.array(z.string().regex(/^\d+-\d+$/)).default(["0-3", "3-5", "5-8", "8-12"]),
+  languages: z.array(z.string()).default(["English", "Arabic"]),
+  rtlLanguages: z.array(z.string()).default(["Arabic"]),
+  tags: z.array(z.string()).default(["Sport", "Adventure", "Family", "Holiday", "Bedtime"]),
+  accentColors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).default(["#f97316", "#256f82", "#16a34a", "#db2777", "#2563eb"]),
+});
+
 export const QueueSchema = z.object({
   name: z.string().default("render"),
   sceneConcurrency: z.number().int().min(1).max(8).default(2),
@@ -200,6 +210,7 @@ export const M1SettingsSchema = z.object({
   qa: QaSchema.default(() => QaSchema.parse({})),
   prompts: PromptsSchema.default(() => PromptsSchema.parse({})),
   queue: QueueSchema.default(() => QueueSchema.parse({})),
+  stories: StoriesSchema.default(() => StoriesSchema.parse({})),
 });
 
 export type M1Settings = z.infer<typeof M1SettingsSchema>;

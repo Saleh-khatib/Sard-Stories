@@ -47,8 +47,9 @@ export async function importScene(db: Db, input: SceneInput): Promise<void> {
   }
 }
 
-export async function createOrder(db: Db, a: { id: string; name: string; settingsVersion: number; sceneIds: string[]; child: { name: string; gender: "boy" | "girl"; photoPath: string; slotKey?: string } }): Promise<void> {
-  await db.insert(orders).values({ id: a.id, name: a.name, status: "draft", settingsVersion: a.settingsVersion, createdAt: new Date().toISOString() });
+/** `story` is required for orders made from the Library: an order keeps the exact version it was made from. */
+export async function createOrder(db: Db, a: { id: string; name: string; settingsVersion: number; sceneIds: string[]; child: { name: string; gender: "boy" | "girl"; photoPath: string; slotKey?: string }; story?: { storyId: string; storyVersion: number } }): Promise<void> {
+  await db.insert(orders).values({ id: a.id, name: a.name, status: "draft", settingsVersion: a.settingsVersion, createdAt: new Date().toISOString(), storyId: a.story?.storyId ?? null, storyVersion: a.story?.storyVersion ?? null });
   for (const sceneId of a.sceneIds) await db.insert(orderScenes).values({ orderId: a.id, sceneId });
   await db.insert(childProfiles).values({ id: `${a.id}-${a.child.slotKey ?? "hero"}`, orderId: a.id, slotKey: a.child.slotKey ?? "hero", name: a.child.name, gender: a.child.gender, photoPath: a.child.photoPath, sheets: {} });
 }

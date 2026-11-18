@@ -5,5 +5,5 @@
 export const OUTPUT_SIZES = ["1K", "2K", "4K"] as const;
 export const FORCE_SIZES = ["off", ...OUTPUT_SIZES] as const;
 export const PERSON_GENERATION = ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"] as const;
-export const SETTINGS_TABS = ["connection", "models", "generation", "enhance", "masking", "qa", "queue", "prompts"] as const;
+export const SETTINGS_TABS = ["connection", "models", "generation", "enhance", "masking", "qa", "queue", "prompts", "stories"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];

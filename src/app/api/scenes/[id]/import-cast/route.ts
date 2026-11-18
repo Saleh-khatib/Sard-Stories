@@ -3,6 +3,7 @@ import { getDb } from "@/db/client";
 import { loadSettings } from "@/settings/load";
 import { apiError } from "@/server/http";
 import { importCastHeads } from "@/server/story-scenes";
+import { touchScene } from "@/server/story-http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +12,10 @@ export const dynamic = "force-dynamic";
 export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const db = await getDb();
-    return NextResponse.json(await importCastHeads(db, await loadSettings(db), (await params).id));
+    const { id } = await params;
+    const r = await importCastHeads(db, await loadSettings(db), id);
+    if (r.added) await touchScene(id);
+    return NextResponse.json(r);
   } catch (e) {
     return apiError(e);
   }

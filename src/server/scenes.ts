@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import sharp from "sharp";
 import type { Db } from "../db/client";
-import { instances, orderScenes, sceneRenders, scenes, type AgeStage, type InstanceKind, type View, AGE_STAGES, INSTANCE_KINDS, VIEWS } from "../db/schema";
+import { instances, orderScenes, sceneRenders, scenes, type AgeStage, type InstanceKind, type View, type VisibleFeatures, AGE_STAGES, INSTANCE_KINDS, VIEWS } from "../db/schema";
 import { cropInstance, type CropBox } from "../pipeline/crop";
 import { binaryBBox, readMaskBinary } from "../pipeline/maskops";
 import { chooseOutputSize } from "../pipeline/size";
@@ -51,7 +51,7 @@ export async function createScene(db: Db, a: { name: string; data: Buffer; root?
 }
 
 export async function listScenes(db: Db) {
-  const rows = await db.select().from(scenes).orderBy(scenes.createdAt);
+  const rows = (await db.select().from(scenes).orderBy(scenes.createdAt)).filter((s) => !s.storyVersionId);
   const insts = await db.select().from(instances);
   return rows.map((s) => ({ id: s.id, name: s.name, width: s.width, height: s.height, url: fileUrl(s.originalPath), storyPageId: s.storyPageId, instances: insts.filter((i) => i.sceneId === s.id && i.kind !== "fixed_person").length, fixedPeople: insts.filter((i) => i.sceneId === s.id && i.kind === "fixed_person").length }));
 }
@@ -88,6 +88,9 @@ export interface InstanceInput {
   view?: View;
   originalWords?: string;
   newWordsTemplate?: string;
+  castId?: string | null;
+  anchor?: string | null;
+  visibleFeatures?: VisibleFeatures | null;
 }
 
 /** Saves one instance and its mask. The mask is made strictly black and white and must fit the scene and touch no other mask. */
@@ -127,7 +130,9 @@ export async function saveInstance(db: Db, settings: M1Settings, sceneId: string
   await writeFile(maskPath, clean);
 
   const [existing] = await db.select().from(instances).where(eq(instances.id, id)).limit(1);
-  const row = { sceneId, kind: input.kind, slotKey: input.slotKey?.trim() || "hero", ageStage, view, maskPath, originalWords: input.kind === "art_text" ? input.originalWords?.trim() ?? null : null, newWordsTemplate: input.kind === "art_text" ? input.newWordsTemplate?.trim() ?? null : null, sortOrder: existing?.sortOrder ?? others.length };
+  const row = { sceneId, kind: input.kind, slotKey: input.slotKey?.trim() || "hero", ageStage, view, maskPath, originalWords: input.kind === "art_text" ? input.originalWords?.trim() ?? null : null, newWordsTemplate: input.kind === "art_text" ? input.newWordsTemplate?.trim() ?? null : null, sortOrder: existing?.sortOrder ?? others.length,
+    castId: input.castId !== undefined ? input.castId : existing?.castId ?? null, anchor: input.anchor !== undefined ? input.anchor?.trim() || null : existing?.anchor ?? null,
+    visibleFeatures: input.visibleFeatures !== undefined ? input.visibleFeatures : existing?.visibleFeatures ?? null };
   await db.insert(instances).values({ id, ...row }).onConflictDoUpdate({ target: instances.id, set: row });
 
   const preview = input.kind === "fixed_person" ? null : await previewFor(await readFile(scene.originalPath), clean, settings);

@@ -4,6 +4,7 @@ import { loadSettings } from "@/settings/load";
 import { apiError } from "@/server/http";
 import { detectStory } from "@/server/cast";
 import { startJob } from "@/server/jobs";
+import { touchStory } from "@/server/story-http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +15,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     const { id } = await params;
     const db = await getDb();
+    await touchStory(id);
     const settings = (await loadSettings(db)).masking;
     if (new URL(req.url).searchParams.get("background") === "1") {
       const job = startJob("detect", id, (progress) => {

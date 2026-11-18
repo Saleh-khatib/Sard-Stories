@@ -58,7 +58,7 @@ export async function importCastHeads(db: Db, settings: M1Settings, sceneId: str
     if (!member) continue;
     const person = (member.parentId && cast.find((c) => c.id === member.parentId)) || member;
     try {
-      await saveInstance(db, settings, sceneId, { kind: "character", slotKey: person.tag, ageStage: stageForAge(member.ageYears, stage) ?? "child", view: "front" }, await readFile(h.maskPath), root);
+      await saveInstance(db, settings, sceneId, { kind: "character", slotKey: person.tag, ageStage: stageForAge(member.ageYears, stage) ?? "child", view: "front", castId: member.id }, await readFile(h.maskPath), root);
       added++;
     } catch (e) {
       if (!(e instanceof ValidationError)) throw e;

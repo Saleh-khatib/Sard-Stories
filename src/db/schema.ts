@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import type { AgeStage, InstanceKind, View } from "./enums";
 
@@ -21,6 +21,8 @@ export const scenes = sqliteTable("scenes", {
   createdAt: text("created_at").notNull(),
   /** The story page this scene was opened from. Null for scenes added on their own (the M1/M2 test scenes). */
   storyPageId: text("story_page_id").references(() => storyPages.id),
+  /** Set on the frozen copy a publish makes of each page; orders render these, never the working scenes. */
+  storyVersionId: text("story_version_id"),
 });
 
 export const instances = sqliteTable("instances", {
@@ -34,7 +36,19 @@ export const instances = sqliteTable("instances", {
   originalWords: text("original_words"),
   newWordsTemplate: text("new_words_template"),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** The cast member this zone shows (story pages); slotKey keeps the tag the pipeline reads. */
+  castId: text("cast_id"),
+  /** Where the character is, in words, for the model and the operator. */
+  anchor: text("anchor"),
+  visibleFeatures: text("visible_features", { mode: "json" }).$type<VisibleFeatures>(),
 });
+
+export interface VisibleFeatures {
+  face: boolean;
+  hair: boolean;
+  neck: boolean;
+  ears: boolean;
+}
 
 export const orders = sqliteTable("orders", {
   id: text("id").primaryKey(),
@@ -44,6 +58,9 @@ export const orders = sqliteTable("orders", {
   estCost: real("est_cost").notNull().default(0),
   actualCost: real("actual_cost").notNull().default(0),
   createdAt: text("created_at").notNull(),
+  /** Orders keep the exact story version they were made from. */
+  storyId: text("story_id"),
+  storyVersion: integer("story_version"),
 });
 
 export interface SheetRef {
@@ -110,6 +127,47 @@ export const stories = sqliteTable("stories", {
   projection: text("projection", { mode: "json" }).$type<number[][] | null>(),
   detectedAt: text("detected_at"),
   createdAt: text("created_at").notNull(),
+  status: text("status").$type<StoryStatus>().notNull().default("draft"),
+  /** The live (published) version number, or null before the first publish. */
+  currentVersion: integer("current_version"),
+  /** The version the working copy will become when published, or null when it matches the live version. */
+  draftVersion: integer("draft_version").default(1),
+  /** The wizard step to resume at. */
+  draftStep: text("draft_step"),
+  settings: text("settings", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: text("updated_at"),
+});
+
+export const STORY_STATUSES = ["draft", "published", "archived"] as const;
+export type StoryStatus = (typeof STORY_STATUSES)[number];
+
+/** Every published version, frozen: its snapshot and a copy of its page images and masks. Never updated. */
+export const storyVersions = sqliteTable("story_versions", {
+  id: text("id").primaryKey(),
+  storyId: text("story_id").notNull().references(() => stories.id),
+  /** v1, v2... for published versions; null for an autosave kept before a restore replaced the working copy. */
+  number: integer("number"),
+  kind: text("kind").$type<"published" | "autosave">().notNull(),
+  snapshot: text("snapshot", { mode: "json" }).$type<unknown>().notNull(),
+  assetsDir: text("assets_dir").notNull(),
+  basedOn: integer("based_on"),
+  actor: text("actor").notNull(),
+  note: text("note"),
+  createdAt: text("created_at").notNull(),
+}, (t) => [uniqueIndex("story_versions_story_number").on(t.storyId, t.number)]);
+
+/** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */
+export const storyEvents = sqliteTable("story_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  storyId: text("story_id").notNull(),
+  /** Kept on the event, so the log still reads after a draft story is deleted. */
+  storyName: text("story_name").notNull(),
+  at: text("at").notNull(),
+  actor: text("actor").notNull(),
+  action: text("action").notNull(),
+  version: integer("version"),
+  summary: text("summary").notNull(),
+  data: text("data", { mode: "json" }).$type<Record<string, unknown>>(),
 });
 
 export const storyPages = sqliteTable("story_pages", {
@@ -119,6 +177,8 @@ export const storyPages = sqliteTable("story_pages", {
   imagePath: text("image_path").notNull(),
   width: integer("width").notNull(),
   height: integer("height").notNull(),
+  /** The author says this page has no one to swap (a text page, a landscape), so it counts as mapped. */
+  noCharacters: integer("no_characters", { mode: "boolean" }).notNull().default(false),
 });
 
 export const castMembers = sqliteTable("cast_members", {
@@ -133,6 +193,8 @@ export const castMembers = sqliteTable("cast_members", {
   ageYears: integer("age_years"),
   /** What the author wants to remember: outfit, hair, "scar on the left cheek", why this is not the same boy as page 12... */
   notes: text("notes"),
+  /** The main character is the child being ordered for; secondary characters can be personalised too. Set on persons. */
+  role: text("role").$type<"main" | "secondary">(),
 });
 
 export const headDetections = sqliteTable("head_detections", {
