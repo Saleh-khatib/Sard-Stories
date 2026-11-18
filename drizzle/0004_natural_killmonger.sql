@@ -1,0 +1,1 @@
+ALTER TABLE `scenes` ADD `story_page_id` text REFERENCES story_pages(id);

@@ -4,13 +4,14 @@ import { CheckCircle2, Circle, type LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 import { SPRING } from "@/lib/motion";
+import { keys, useStories } from "./cast/data";
+import { pageStatus, sceneKeys, useStoryPages } from "./scenes/data";
 import { storyHref, useOnStoryChanged, useStoryId } from "./story-context";
 import { cn, fieldCls } from "./ui";
 
-type StoryRow = { id: string; name: string; detected: boolean; pages: number; heads: number; tagged: number; ignored: number };
-type SceneRow = { id: string; instances: number };
 type Step = { key: string; label: string; detail: string; done: boolean; href: string; current: boolean };
 
 /**
@@ -19,33 +20,33 @@ type Step = { key: string; label: string; detail: string; done: boolean; href: s
  */
 export function StoryBar() {
   const path = usePathname();
-  const [stories, setStories] = useState<StoryRow[] | null>(null);
-  const [scenes, setScenes] = useState<SceneRow[]>([]);
-
-  const load = useCallback(async () => {
-    const [s, c] = await Promise.all([fetch("/api/stories").then((r) => r.json()), fetch("/api/scenes").then((r) => r.json())]);
-    setStories(s.stories ?? []);
-    setScenes(c.scenes ?? []);
-  }, []);
-  useEffect(() => { void load().catch(() => setStories([])); }, [load]);
-  useOnStoryChanged(useCallback(() => { void load().catch(() => {}); }, [load]));
-
+  // Shared with the screens through the query cache, so nothing is fetched twice.
+  const qc = useQueryClient();
+  const storiesQ = useStories();
+  const stories = storiesQ.data ?? (storiesQ.isError ? [] : null);
   const ids = useMemo(() => stories?.map((s) => s.id) ?? null, [stories]);
   const [storyId, setStoryId] = useStoryId(ids);
+  // The story's pages: how many with tagged characters already have their masks.
+  const pages = useStoryPages(storyId).data ?? [];
+  useOnStoryChanged(useCallback(() => {
+    void qc.invalidateQueries({ queryKey: keys.stories });
+    void qc.invalidateQueries({ queryKey: sceneKeys.pages(storyId) });
+  }, [qc, storyId]));
   const story = stories?.find((s) => s.id === storyId) ?? null;
 
   const steps: Step[] = useMemo(() => {
     const onCast = path.startsWith("/cast"), onScenes = path.startsWith("/tag");
     const cast = storyHref("/cast", storyId), tag = storyHref("/tag", storyId);
     const sorted = story ? story.tagged + story.ignored : 0;
-    const sceneDone = scenes.filter((s) => s.instances > 0).length;
+    const needed = pages.filter((p) => pageStatus(p) !== "none");
+    const masked = needed.filter((p) => pageStatus(p) === "done").length;
     return [
       { key: "import", label: "Import", detail: story ? `${story.pages} pages` : "No story yet", done: !!story && story.pages > 0, href: cast, current: false },
       { key: "detect", label: "Detect", detail: story?.detected ? `${story.heads} heads` : "Not run", done: !!story?.detected, href: cast, current: false },
       { key: "cast", label: "Cast", detail: story?.detected ? `${sorted} of ${story.heads} sorted` : "After detect", done: !!story && story.heads > 0 && sorted === story.heads, href: cast, current: onCast },
-      { key: "scenes", label: "Scenes", detail: scenes.length ? `${sceneDone} of ${scenes.length} tagged` : "No scenes yet", done: scenes.length > 0 && sceneDone === scenes.length, href: tag, current: onScenes },
+      { key: "scenes", label: "Scenes", detail: needed.length ? `${masked} of ${needed.length} pages masked` : "After Cast", done: needed.length > 0 && masked === needed.length, href: tag, current: onScenes },
     ];
-  }, [path, story, storyId, scenes]);
+  }, [path, story, storyId, pages]);
 
   return (
     <div className="mb-6 flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-end lg:gap-6">

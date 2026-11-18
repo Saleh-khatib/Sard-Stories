@@ -1,3 +1,5 @@
+import { join, normalize, sep } from "node:path";
+
 /**
  * Conditional GET for the local file route. Files under the storage roots can be replaced in place
  * (a scene swapped in from the image studio), so responses are cached but always revalidated:
@@ -18,3 +20,13 @@ export function isNotModified(ifNoneMatch: string | null, etag: string): boolean
 }
 
 export const FILE_CACHE_CONTROL = "private, no-cache";
+
+/** The folders the app serves files from. Anything else is refused. */
+export const SERVED_ROOTS = ["out/m1", "out/studio", "storage/scenes", "storage/stories", "test-data/scenes", "test-data/masks", "test-data/m2"];
+
+/** The absolute path of a served file from its path under the project ("storage/scenes/x/original.png"), or null if it is not served. */
+export function servedPath(rel: string, cwd = process.cwd()): string | null {
+  const r = normalize(rel);
+  if (r.includes("..") || !SERVED_ROOTS.some((root) => r === root || r.startsWith(root + sep))) return null;
+  return join(cwd, r);
+}

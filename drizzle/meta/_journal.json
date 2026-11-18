@@ -29,6 +29,13 @@
       "when": 1794939358457,
       "tag": "0003_nebulous_omega_red",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1794982743574,
+      "tag": "0004_natural_killmonger",
+      "breakpoints": true
     }
   ]
 }

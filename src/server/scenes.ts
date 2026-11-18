@@ -29,7 +29,7 @@ export function fileUrl(path: string): string | null {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "scene";
 
 /** Originals must stay lossless, so only PNG is accepted and its bytes are stored unchanged. */
-export async function createScene(db: Db, a: { name: string; data: Buffer; root?: string }): Promise<typeof scenes.$inferSelect> {
+export async function createScene(db: Db, a: { name: string; data: Buffer; root?: string; storyPageId?: string }): Promise<typeof scenes.$inferSelect> {
   const name = a.name.trim();
   if (!name) throw new ValidationError("Give the scene a name", 400);
   let meta;
@@ -46,14 +46,14 @@ export async function createScene(db: Db, a: { name: string; data: Buffer; root?
   await mkdir(join(dir, "masks"), { recursive: true });
   const originalPath = join(dir, "original.png");
   await writeFile(originalPath, a.data);
-  const [row] = await db.insert(scenes).values({ id, name, originalPath, width: meta.width, height: meta.height, createdAt: new Date().toISOString() }).returning();
+  const [row] = await db.insert(scenes).values({ id, name, originalPath, width: meta.width, height: meta.height, createdAt: new Date().toISOString(), storyPageId: a.storyPageId ?? null }).returning();
   return row as typeof scenes.$inferSelect;
 }
 
 export async function listScenes(db: Db) {
   const rows = await db.select().from(scenes).orderBy(scenes.createdAt);
   const insts = await db.select().from(instances);
-  return rows.map((s) => ({ id: s.id, name: s.name, width: s.width, height: s.height, url: fileUrl(s.originalPath), instances: insts.filter((i) => i.sceneId === s.id && i.kind !== "fixed_person").length, fixedPeople: insts.filter((i) => i.sceneId === s.id && i.kind === "fixed_person").length }));
+  return rows.map((s) => ({ id: s.id, name: s.name, width: s.width, height: s.height, url: fileUrl(s.originalPath), storyPageId: s.storyPageId, instances: insts.filter((i) => i.sceneId === s.id && i.kind !== "fixed_person").length, fixedPeople: insts.filter((i) => i.sceneId === s.id && i.kind === "fixed_person").length }));
 }
 
 export async function getSceneDetail(db: Db, id: string, settings: M1Settings) {
@@ -65,7 +65,7 @@ export async function getSceneDetail(db: Db, id: string, settings: M1Settings) {
   for (const r of rows) {
     list.push({ ...r, maskUrl: fileUrl(r.maskPath), preview: r.kind === "fixed_person" ? null : await previewFor(original, await readFile(r.maskPath), settings).catch(() => null) });
   }
-  return { scene: { id: scene.id, name: scene.name, width: scene.width, height: scene.height, url: fileUrl(scene.originalPath) }, instances: list };
+  return { scene: { id: scene.id, name: scene.name, width: scene.width, height: scene.height, url: fileUrl(scene.originalPath), storyPageId: scene.storyPageId }, instances: list };
 }
 
 export interface CropPreview {

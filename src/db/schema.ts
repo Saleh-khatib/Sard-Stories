@@ -22,6 +22,8 @@ export const scenes = sqliteTable("scenes", {
   width: integer("width").notNull(),
   height: integer("height").notNull(),
   createdAt: text("created_at").notNull(),
+  /** The story page this scene was opened from. Null for scenes added on their own (the M1/M2 test scenes). */
+  storyPageId: text("story_page_id").references(() => storyPages.id),
 });
 
 export const instances = sqliteTable("instances", {

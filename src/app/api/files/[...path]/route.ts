@@ -1,20 +1,17 @@
 import { readFile, stat } from "node:fs/promises";
-import { join, normalize, sep } from "node:path";
 import { NextResponse } from "next/server";
-import { FILE_CACHE_CONTROL, fileEtag, isNotModified } from "@/server/files";
+import { FILE_CACHE_CONTROL, fileEtag, isNotModified, servedPath } from "@/server/files";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = ["out/m1", "out/studio", "storage/scenes", "storage/stories", "test-data/scenes", "test-data/masks", "test-data/m2"];
 const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", json: "application/json", html: "text/html; charset=utf-8" };
 
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
-  const rel = normalize(path.join("/"));
-  const ok = ALLOWED.some((root) => rel === root || rel.startsWith(root + sep));
-  if (!ok || rel.includes("..")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  const abs = join(process.cwd(), rel);
+  const rel = path.join("/");
+  const abs = servedPath(rel);
+  if (!abs) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   try {
     const st = await stat(abs);
     if (!st.isFile()) return NextResponse.json({ error: "not found" }, { status: 404 });

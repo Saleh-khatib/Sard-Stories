@@ -58,7 +58,6 @@ export function notifyStoryChanged() {
 export function useOnStoryChanged(cb: () => void) {
   useEffect(() => {
     window.addEventListener(CHANGED, cb);
-    window.addEventListener("focus", cb);
-    return () => { window.removeEventListener(CHANGED, cb); window.removeEventListener("focus", cb); };
+    return () => window.removeEventListener(CHANGED, cb);
   }, [cb]);
 }

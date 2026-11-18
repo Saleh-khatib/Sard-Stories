@@ -120,3 +120,26 @@ export function isEmpty(mask: HTMLCanvasElement): boolean {
   for (let i = 3; i < d.length; i += 4) if ((d[i] as number) > 127) return false;
   return true;
 }
+
+// Tinted masks are cached by URL and colour, so switching instances does not reload and re-tint every mask.
+// A re-saved mask keeps its URL, so saving bumps its version: the next load bypasses the browser's image cache.
+const tints = new Map<string, Promise<HTMLCanvasElement>>();
+const versions = new Map<string, number>();
+
+export function cachedTint(url: string, color: string): Promise<HTMLCanvasElement> {
+  const v = versions.get(url) ?? 0;
+  const key = `${url}|${v}|${color}`;
+  let p = tints.get(key);
+  if (!p) {
+    p = tintedFromUrl(v ? `${url}${url.includes("?") ? "&" : "?"}v=${v}` : url, color);
+    p.catch(() => tints.delete(key));
+    tints.set(key, p);
+  }
+  return p;
+}
+
+/** Call after a mask was saved or deleted. */
+export function forgetMask(url: string): void {
+  versions.set(url, (versions.get(url) ?? 0) + 1);
+  for (const k of [...tints.keys()]) if (k.startsWith(`${url}|`)) tints.delete(k);
+}

@@ -25,3 +25,14 @@ describe("file route caching", () => {
     expect(FILE_CACHE_CONTROL).not.toContain("immutable");
   });
 });
+
+describe("served paths", () => {
+  it("serves only the app's folders and never climbs out of them", async () => {
+    const { servedPath } = await import("../src/server/files");
+    expect(servedPath("storage/stories/s1/pages/1.png", "/app")).toBe("/app/storage/stories/s1/pages/1.png");
+    expect(servedPath("storage/stories/../app.sqlite", "/app")).toBeNull();
+    expect(servedPath("storage/app.sqlite", "/app")).toBeNull();
+    expect(servedPath(".env", "/app")).toBeNull();
+    expect(servedPath("storage/scenesX/a.png", "/app")).toBeNull();
+  });
+});

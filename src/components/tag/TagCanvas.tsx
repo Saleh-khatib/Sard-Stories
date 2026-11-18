@@ -4,8 +4,8 @@ import type Konva from "konva";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Circle, Image as KImage, Layer, Rect, Stage } from "react-konva";
-import { Button } from "../ui";
 import { readToken } from "@/lib/colors";
+import { IconButton } from "../ui";
 import { drawStroke, type Pt, type Tool } from "./mask";
 
 export interface OtherMask {
@@ -15,6 +15,8 @@ export interface OtherMask {
 
 interface Props {
   sceneUrl: string;
+  /** A smaller copy shown first; the full image loads once the zoom needs its detail. */
+  previewUrl?: string;
   width: number;
   height: number;
   tool: Tool;
@@ -29,30 +31,40 @@ interface Props {
   onPoint: (p: { x: number; y: number }) => void;
 }
 
-function useImage(url: string): HTMLImageElement | null {
+function useImage(url: string | null): HTMLImageElement | null {
   const [img, setImg] = useState<HTMLImageElement | null>(null);
   useEffect(() => {
-    setImg(null);
+    if (!url) return;
+    let live = true;
     const i = new window.Image();
-    i.onload = () => setImg(i);
     i.src = url;
+    void i.decode().then(() => { if (live) setImg(i); }, () => {});
+    return () => { live = false; };
   }, [url]);
-  return img;
+  return url ? img : null;
 }
 
-export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint }: Props) {
+export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const maskNode = useRef<Konva.Image>(null);
-  const image = useImage(sceneUrl);
+  const cursorNode = useRef<Konva.Circle>(null);
   const [size, setSize] = useState({ w: 800, h: 560 });
   const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
-  const [cursor, setCursor] = useState<Pt | null>(null);
   const [rectDraft, setRectDraft] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [space, setSpace] = useState(false);
+  const drag = useRef<{ mode: "pan" | "stroke" | "rect"; sx: number; sy: number; vx: number; vy: number; pts: Pt[]; erase: boolean; moved: boolean } | null>(null);
+
+  // Preview first; the full image once the view shows more pixels than the preview has.
+  const preview = useImage(previewUrl ?? sceneUrl);
+  const [wantFull, setWantFull] = useState(!previewUrl);
+  useEffect(() => { setWantFull(!previewUrl); }, [previewUrl, sceneUrl]);
+  useEffect(() => { if (preview && !wantFull && view.scale * width > preview.naturalWidth * 1.05) setWantFull(true); }, [preview, view.scale, width, wantFull]);
+  const full = useImage(wantFull && previewUrl ? sceneUrl : null);
+  const image = full ?? preview;
+
   // Canvas needs resolved colours; read the tokens once per mount.
   const ink = useMemo(() => ({ mask: readToken("--mask", "#ff3b30"), maskFill: readToken("--mask-fill", "rgba(255,59,48,0.25)"), crop: readToken("--crop-box", "#2563eb"), light: readToken("--tool-light", "#ffffff"), shadow: readToken("--tool-shadow", "#000000") }), []);
-  const drag = useRef<{ mode: "pan" | "stroke" | "rect"; sx: number; sy: number; vx: number; vy: number; pts: Pt[]; erase: boolean; moved: boolean } | null>(null);
 
   const fit = useCallback(() => {
     const s = Math.min(size.w / width, size.h / height) * 0.97;
@@ -68,11 +80,17 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
     return () => ro.disconnect();
   }, []);
   useEffect(() => { fit(); }, [fit, sceneUrl]);
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
   useEffect(() => { maskNode.current?.getLayer()?.batchDraw(); }, [maskVersion]);
 
   useEffect(() => {
     const typing = (e: KeyboardEvent) => ["INPUT", "TEXTAREA", "SELECT"].includes((e.target as HTMLElement).tagName);
-    const down = (e: KeyboardEvent) => { if (e.code === "Space" && !typing(e)) { e.preventDefault(); setSpace(true); } };
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      if (e.code === "Space") { e.preventDefault(); setSpace(true); }
+      if (e.key.toLowerCase() === "f" && !e.metaKey && !e.ctrlKey && !e.altKey) fitRef.current();
+    };
     const up = (e: KeyboardEvent) => { if (e.code === "Space") setSpace(false); };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -84,6 +102,16 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
     return p ? [(p.x - view.x) / view.scale, (p.y - view.y) / view.scale] : null;
   };
   const clampPt = (p: Pt): Pt => [Math.max(0, Math.min(width, p[0])), Math.max(0, Math.min(height, p[1]))];
+
+  /** The brush outline follows the pointer without re-rendering React: the Konva node is moved directly. */
+  const moveCursor = (p: Pt | null) => {
+    const c = cursorNode.current;
+    if (!c) return;
+    const show = !!p && (tool === "brush" || tool === "eraser") && !space;
+    c.visible(show);
+    if (show && p) c.position({ x: p[0], y: p[1] });
+    c.getLayer()?.batchDraw();
+  };
 
   const zoomAt = (factor: number, px: number, py: number) =>
     setView((v) => {
@@ -118,7 +146,7 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
     const sp = stageRef.current?.getPointerPosition();
     if (!sp) return;
     const p = toScene();
-    if (p) setCursor(p);
+    moveCursor(p);
     const d = drag.current;
     if (!d || !p) return;
     if (Math.hypot(sp.x - d.sx, sp.y - d.sy) > 3) d.moved = true;
@@ -147,7 +175,7 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
     setRectDraft(null);
   };
 
-  const cursorStyle = tool === "pan" || space ? "grab" : tool === "ai" ? "crosshair" : tool === "rect" ? "crosshair" : "none";
+  const cursorStyle = tool === "pan" || space ? "grab" : tool === "ai" || tool === "rect" ? "crosshair" : "none";
 
   return (
     <div ref={wrap} className="relative h-full min-h-[360px] w-full overflow-hidden rounded-2xl border border-line bg-[repeating-conic-gradient(var(--stage-alt)_0%_25%,var(--stage)_0%_50%)] bg-[length:24px_24px]" style={{ cursor: cursorStyle, touchAction: "none" }}>
@@ -165,7 +193,7 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
         onTouchStart={onDown}
         onTouchMove={onMove}
         onTouchEnd={onUp}
-        onMouseLeave={() => { setCursor(null); onUp(); }}
+        onMouseLeave={() => { moveCursor(null); onUp(); }}
         onWheel={(e) => {
           e.evt.preventDefault();
           const sp = stageRef.current?.getPointerPosition();
@@ -183,20 +211,18 @@ export default function TagCanvas({ sceneUrl, width, height, tool, brushSize, ma
         <Layer listening={false}>
           {cropBox && <Rect x={cropBox.left} y={cropBox.top} width={cropBox.width} height={cropBox.height} stroke={ink.crop} strokeWidth={2 / view.scale} dash={[10 / view.scale, 6 / view.scale]} />}
           {rectDraft && <Rect {...rectDraft} fill={ink.maskFill} stroke={ink.mask} strokeWidth={2 / view.scale} />}
-          {cursor && (tool === "brush" || tool === "eraser") && !space && (
-            <Circle x={cursor[0]} y={cursor[1]} radius={brushSize / 2} stroke={tool === "eraser" ? ink.light : ink.mask} strokeWidth={2 / view.scale} shadowColor={ink.shadow} shadowBlur={2} />
-          )}
+          <Circle ref={cursorNode} visible={false} radius={brushSize / 2} stroke={tool === "eraser" ? ink.light : ink.mask} strokeWidth={2 / view.scale} shadowColor={ink.shadow} shadowBlur={2} />
         </Layer>
       </Stage>
 
-      {busy && <div className="absolute inset-0 grid place-items-center bg-black/25 text-sm font-medium text-white">Finding the outline…</div>}
-      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full bg-surface p-1">
-        <Button size="sm" variant="ghost" icon={ZoomOut} aria-label="Zoom out" className="size-9 !px-0" onClick={() => zoomAt(1 / 1.25, size.w / 2, size.h / 2)} />
-        <span className="w-12 text-center text-xs font-semibold">{Math.round(view.scale * 100)}%</span>
-        <Button size="sm" variant="ghost" icon={ZoomIn} aria-label="Zoom in" className="size-9 !px-0" onClick={() => zoomAt(1.25, size.w / 2, size.h / 2)} />
-        <Button size="sm" variant="ghost" icon={Maximize2} aria-label="Fit to window" className="size-9 !px-0" onClick={fit} />
+      {!image && <div className="absolute inset-0 grid place-items-center text-sm text-mute">Loading the page…</div>}
+      {busy && <div className="absolute inset-0 grid place-items-center bg-black/25 text-sm font-medium text-white" role="status">Finding the outline…</div>}
+      <div className="absolute bottom-3 right-3 flex items-center gap-1 rounded-full border border-line bg-surface p-1">
+        <IconButton icon={ZoomOut} label="Zoom out" onClick={() => zoomAt(1 / 1.25, size.w / 2, size.h / 2)} className="rounded-full" />
+        <span className="w-12 text-center text-xs font-semibold tabular-nums" aria-live="polite">{Math.round(view.scale * 100)}%</span>
+        <IconButton icon={ZoomIn} label="Zoom in" onClick={() => zoomAt(1.25, size.w / 2, size.h / 2)} className="rounded-full" />
+        <IconButton icon={Maximize2} label="Fit to window" shortcut="F" onClick={fit} className="rounded-full" />
       </div>
     </div>
   );
 }
-

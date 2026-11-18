@@ -24,3 +24,7 @@ storage/models/
 # Third-party design skill: reinstall from skills-lock.json, do not commit its files
 .agents/
 .claude/skills/design-taste-frontend
+
+# Display-only image previews and database backups
+storage/previews/
+*.sqlite.*.bak
