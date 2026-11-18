@@ -1,10 +1,9 @@
 import { z } from "zod";
+import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION } from "./constants";
 
-export const OUTPUT_SIZES = ["1K", "2K", "4K"] as const;
+export { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION, SETTINGS_TABS, type SettingsTab } from "./constants";
 export const OutputSizeSchema = z.enum(OUTPUT_SIZES);
 export type OutputSize = z.infer<typeof OutputSizeSchema>;
-export const FORCE_SIZES = ["off", ...OUTPUT_SIZES] as const;
-export const PERSON_GENERATION = ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"] as const;
 
 const PriceSchema = z.object({
   inputPerM: z.number().min(0),
@@ -208,5 +207,3 @@ export type GenerationSettings = z.infer<typeof GenerationSchema>;
 export type MaskingSettings = z.infer<typeof MaskingSchema>;
 export type QaSettings = z.infer<typeof QaSchema>;
 
-export const SETTINGS_TABS = ["connection", "models", "generation", "enhance", "masking", "qa", "queue", "prompts"] as const;
-export type SettingsTab = (typeof SETTINGS_TABS)[number];

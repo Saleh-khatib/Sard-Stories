@@ -298,13 +298,13 @@ function Scenes() {
                   <IconButton icon={Undo2} label="Undo" shortcut="Control+Z" disabled={!ops.length} onClick={() => commit(ops.slice(0, -1))} />
                   <IconButton icon={RotateCcw} label="Clear the mask" disabled={!ops.length} onClick={() => commit([])} />
                   {(tool === "brush" || tool === "eraser") && (
-                    <label className="ml-2 flex min-h-11 items-center gap-2 text-sm font-medium text-mute">Size
+                    <label className="flex min-h-11 items-center gap-2 px-1 text-sm font-medium text-mute">Size
                       <input type="range" min={4} max={Math.max(120, Math.round(d.scene.width * 0.08))} value={brushSize} onChange={(e) => setBrushSize(Number(e.target.value))} className="h-11 w-28 cursor-pointer accent-[var(--accent)]" />
                       <span className="w-10 tabular-nums text-ink">{brushSize}px</span>
                     </label>
                   )}
                   {tool === "ai" && (
-                    <label className="ml-2 flex min-h-11 items-center gap-2 text-sm font-medium text-mute" title="How far the outline grows beyond the head, so no hair is left outside">Margin
+                    <label className="flex min-h-11 items-center gap-2 px-1 text-sm font-medium text-mute" title="How far the outline grows beyond the head, so no hair is left outside">Margin
                       <input type="range" min={0} max={30} value={growPct} onChange={(e) => changeGrow(Number(e.target.value))} className="h-11 w-28 cursor-pointer accent-[var(--accent)]" />
                       <span className="w-10 tabular-nums text-ink">{growPct}%</span>
                     </label>

@@ -138,7 +138,7 @@ export function Segmented<T extends string>({ id, value, onChange, options, clas
             className={cn("relative h-11 whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors md:pointer-fine:h-9", active ? "text-ink" : "text-mute hover:text-ink")}
           >
             {active && (
-              <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-soft" transition={SPRING.snappy} aria-hidden>
+              <motion.span layoutId={`seg-${id}`} className="absolute inset-0 rounded-lg bg-soft ring-1 ring-inset ring-ink/25" transition={SPRING.snappy} aria-hidden>
                 <span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-brand" />
               </motion.span>
             )}

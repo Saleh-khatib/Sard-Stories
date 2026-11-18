@@ -9,7 +9,8 @@ import { Badge, Button, Card, Inspector, PageHeader, Segmented, StatusPill, cn, 
 import { SPRING, tween } from "@/lib/motion";
 import { changedPaths, getAt, leafPaths, same, setAt } from "@/settings/diff";
 import { ATOMIC_PATHS, FIELD_META, TAB_META, labelOf } from "@/settings/meta";
-import { SETTINGS_TABS, type M1Settings, type SettingsTab } from "@/settings/schema";
+import { SETTINGS_TABS, type SettingsTab } from "@/settings/constants";
+import type { M1Settings } from "@/settings/schema";
 
 type CheckRow = { model: string; kind: string; ok: boolean; detail: string; ms: number; costUsd: number };
 type Conn = { project: string; location: string; credentials: string };

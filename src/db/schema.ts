@@ -1,11 +1,8 @@
 import { integer, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
-export const INSTANCE_KINDS = ["character", "art_text", "fixed_person"] as const;
-export const AGE_STAGES = ["child", "teen", "adult"] as const;
-export const VIEWS = ["front", "side", "back"] as const;
-export type InstanceKind = (typeof INSTANCE_KINDS)[number];
-export type AgeStage = (typeof AGE_STAGES)[number];
-export type View = (typeof VIEWS)[number];
+import type { AgeStage, InstanceKind, View } from "./enums";
+
+export { AGE_STAGES, INSTANCE_KINDS, VIEWS, type AgeStage, type InstanceKind, type View } from "./enums";
 
 export const settingsVersions = sqliteTable("settings_versions", {
   id: integer("id").primaryKey({ autoIncrement: true }),

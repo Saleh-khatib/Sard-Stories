@@ -25,7 +25,7 @@ export function LabNav() {
             <li key={t.href}>
               <Link href={t.href} aria-current={on ? "page" : undefined} className={cn("relative inline-flex h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors md:pointer-fine:h-9", on ? "text-ink" : "text-mute hover:text-ink")}>
                 {on && (
-                  <motion.span layoutId="lab-tab" className="absolute inset-0 rounded-lg bg-soft" transition={SPRING.snappy} aria-hidden>
+                  <motion.span layoutId="lab-tab" className="absolute inset-0 rounded-lg bg-soft ring-1 ring-inset ring-ink/25" transition={SPRING.snappy} aria-hidden>
                     <span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-brand" />
                   </motion.span>
                 )}

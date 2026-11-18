@@ -1,4 +1,4 @@
-import type { SettingsTab } from "./schema";
+import type { SettingsTab } from "./constants";
 
 /**
  * How each setting is shown: a plain label, a hint, a unit and the section it sits in.

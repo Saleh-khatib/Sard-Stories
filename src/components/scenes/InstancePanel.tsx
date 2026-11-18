@@ -3,7 +3,7 @@
 import { AlertTriangle, CheckCircle2, Plus, Save, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { AGE_STAGES, VIEWS } from "@/db/schema";
+import { AGE_STAGES, VIEWS } from "@/db/enums";
 import { SPRING, listItem, notice } from "@/lib/motion";
 import { Button, Card, Field, IconButton, Kbd, Segmented, cn, fieldCls } from "../ui";
 import type { InstRow, Kind, Preview } from "./data";

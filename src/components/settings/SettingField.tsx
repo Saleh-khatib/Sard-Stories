@@ -3,7 +3,8 @@
 import { Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FIELD_META, labelOf, promptVariables } from "@/settings/meta";
-import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION, type Price } from "@/settings/schema";
+import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION } from "@/settings/constants";
+import type { Price } from "@/settings/schema";
 import { IconButton, Kbd, StatusPill, cn, fieldCls } from "../ui";
 
 const CHOICES: Record<string, readonly string[]> = {

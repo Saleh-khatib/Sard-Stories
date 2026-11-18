@@ -76,7 +76,7 @@ function StepLink({ step, n, icon: Icon }: { step: Step; n: number; icon: Lucide
   return (
     <Link href={step.href} aria-current={step.current ? "step" : undefined} className={cn("relative flex min-h-14 items-center gap-2.5 rounded-xl px-3 py-2 transition-colors", step.current ? "text-ink" : "text-mute hover:bg-soft/60 hover:text-ink")}>
       {step.current && (
-        <motion.span layoutId="story-step" className="absolute inset-0 rounded-xl bg-soft" transition={SPRING.snappy} aria-hidden>
+        <motion.span layoutId="story-step" className="absolute inset-0 rounded-xl bg-soft ring-1 ring-inset ring-ink/25" transition={SPRING.snappy} aria-hidden>
           <span className="absolute inset-x-3 bottom-1 h-0.5 rounded-full bg-brand" />
         </motion.span>
       )}
