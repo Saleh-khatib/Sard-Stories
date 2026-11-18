@@ -1,8 +1,10 @@
-import { eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { getDb, type Db } from "../db/client";
 import { settingsVersions } from "../db/schema";
+import { changedPaths } from "./diff";
+import { ATOMIC_PATHS } from "./meta";
 import { M1SettingsSchema, type M1Settings } from "./schema";
 
 /** Only used to seed version 1 on a fresh database. */
@@ -43,4 +45,25 @@ export function resolveConnection(s: M1Settings): { project: string; location: s
     project: s.connection.project || process.env.GOOGLE_CLOUD_PROJECT || "",
     location: s.connection.location || process.env.GOOGLE_CLOUD_LOCATION || "global",
   };
+}
+
+export type VersionRow = { version: number; createdAt: string; note: string | null; active: boolean; changed: string[] };
+
+/** The newest versions, each with the fields it changed from the version before it. */
+export async function listVersions(limit = 30, db?: Db): Promise<VersionRow[]> {
+  const d = db ?? (await getDb());
+  const rows = await d.select().from(settingsVersions).orderBy(desc(settingsVersions.id)).limit(limit + 1);
+  const parsed = rows.map((r) => ({ row: r, values: M1SettingsSchema.parse(r.values) }));
+  return parsed.slice(0, limit).map(({ row, values }, i) => {
+    const before = parsed[i + 1]?.values;
+    return { version: row.id, createdAt: row.createdAt, note: row.note, active: row.active, changed: before ? changedPaths(before, values, ATOMIC_PATHS) : [] };
+  });
+}
+
+/** Bring back an old version by saving its values as a new version. The old one is never edited. */
+export async function restoreVersion(version: number, db?: Db): Promise<M1Settings> {
+  const old = await settingsByVersion(version, db);
+  if (!old) throw new Error(`Settings version ${version} not found`);
+  // saveSettings parses with the schema, which ignores the old version number and assigns a new one.
+  return saveSettings(old, db, `restored from version ${version}`);
 }

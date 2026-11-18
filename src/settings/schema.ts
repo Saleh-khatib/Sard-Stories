@@ -3,6 +3,8 @@ import { z } from "zod";
 export const OUTPUT_SIZES = ["1K", "2K", "4K"] as const;
 export const OutputSizeSchema = z.enum(OUTPUT_SIZES);
 export type OutputSize = z.infer<typeof OutputSizeSchema>;
+export const FORCE_SIZES = ["off", ...OUTPUT_SIZES] as const;
+export const PERSON_GENERATION = ["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"] as const;
 
 const PriceSchema = z.object({
   inputPerM: z.number().min(0),
@@ -48,10 +50,10 @@ export const GenerationSchema = z.object({
       maxLongSideFor2K: z.number().int().default(2048),
     })
     .default({ maxLongSideFor1K: 1024, maxLongSideFor2K: 2048 }),
-  forceSize: z.enum(["off", ...OUTPUT_SIZES]).default("off"),
+  forceSize: z.enum(FORCE_SIZES).default("off"),
   sheetSize: OutputSizeSchema.default("1K"),
   sheetAspectRatio: z.string().default("3:2"),
-  personGeneration: z.enum(["ALLOW_ALL", "ALLOW_ADULT", "ALLOW_NONE"]).default("ALLOW_ALL"),
+  personGeneration: z.enum(PERSON_GENERATION).default("ALLOW_ALL"),
   maxAspectErrorPct: z.number().min(0).default(3),
   maxInlineBytes: z.number().int().default(7_000_000),
   retry: z
