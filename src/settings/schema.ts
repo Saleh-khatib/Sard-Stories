@@ -13,6 +13,16 @@ const PriceSchema = z.object({
 });
 export type Price = z.infer<typeof PriceSchema>;
 
+/** Tokens assumed per image call, for cost estimates shown before spending. Actual cost comes from usageMetadata. */
+const EstimateSchema = z.object({
+  inputTokensPerCall: z.number().int().min(0).default(1500),
+  outputTokens1K: z.number().int().min(0).default(1120),
+  outputTokens2K: z.number().int().min(0).default(1120),
+  outputTokens4K: z.number().int().min(0).default(2000),
+  experimentExtraPct: z.number().min(0).default(25),
+});
+export type EstimateSettings = z.infer<typeof EstimateSchema>;
+
 export const ConnectionSchema = z.object({
   project: z.string().default(""),
   location: z.string().default("global"),
@@ -36,6 +46,7 @@ export const ModelsSchema = z.object({
       "gemini-3.1-flash-lite": { inputPerM: 0.25, outputImagePerM: 0, outputTextPerM: 1.5 },
       "gemini-3.1-pro-preview": { inputPerM: 2, outputImagePerM: 0, outputTextPerM: 12 },
     }),
+  estimate: EstimateSchema.default(() => EstimateSchema.parse({})),
 });
 
 export const GenerationSchema = z.object({

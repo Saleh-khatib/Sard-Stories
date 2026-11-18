@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Badge, Button, Card, Check, PageHeader, rise, stagger } from "@/components/ui";
+import { experimentCost } from "@/pipeline/estimate";
+import type { EstimateSettings, Price } from "@/settings/schema";
 
 const SCENES = ["front", "side", "back"] as const;
 type Inputs = {
@@ -16,13 +18,13 @@ type Inputs = {
 };
 type Settings = {
   generation: { candidates: number };
-  models: { compare: string[]; prices: Record<string, { inputPerM: number; outputImagePerM: number; outputTextPerM: number }> };
+  models: { compare: string[]; prices: Record<string, Price>; estimate: EstimateSettings };
 };
 type Run = { runId: string; state: string; done: number; total: number; startedAt: string; current: string };
 
 function Row({ ok, label, detail }: { ok: boolean; label: string; detail?: string }) {
   return (
-    <li className="flex items-center gap-3 rounded-2xl bg-soft px-4 py-3">
+    <li className="flex min-h-12 items-center gap-3 py-2.5">
       {ok ? <CheckCircle2 className="size-5 shrink-0 text-ok" aria-hidden /> : <XCircle className="size-5 shrink-0 text-bad" aria-hidden />}
       <span className="font-medium">{label}</span>
       <span className="ml-auto text-sm text-mute">{detail}</span>
@@ -53,14 +55,8 @@ export default function M1Page() {
   }, []);
 
   const imageModels = useMemo(() => (settings ? Object.keys(settings.models.prices).filter((m) => m.includes("image")) : []), [settings]);
-  const estimate = useMemo(() => {
-    if (!settings) return 0;
-    const per = models.reduce((sum, m) => {
-      const p = settings.models.prices[m];
-      return sum + (p ? (1500 * p.inputPerM + 1120 * p.outputImagePerM) / 1e6 : 0);
-    }, 0);
-    return per * scenes.length * candidates * 1.25;
-  }, [settings, models, scenes, candidates]);
+  // Token assumptions and the extra for sheets and judge calls come from Settings (Models, Estimates).
+  const estimate = useMemo(() => (settings ? experimentCost(settings.models.prices, settings.models.estimate, models, scenes.length, candidates) : { usd: 0, unpriced: [] }), [settings, models, scenes, candidates]);
 
   const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -86,7 +82,7 @@ export default function M1Page() {
         <Card variants={rise}>
           <h2 className="mb-1 text-2xl">1. Your files</h2>
           <p className="mb-4 text-sm text-mute">Read from the <code className="rounded bg-soft px-1">test-data</code> folder on this computer.</p>
-          <ul className="space-y-2">
+          <ul className="divide-y divide-line">
             {SCENES.map((s) => {
               const r = inputs.scenes[s];
               const ok = !!r && r.scene && r.mask && r.sizesMatch;
@@ -95,7 +91,7 @@ export default function M1Page() {
             <Row ok={inputs.child.photo && inputs.child.info} label="Child photo + info" detail={inputs.child.name ? `${inputs.child.name}, ${inputs.child.gender}` : "missing"} />
           </ul>
           {inputs.problems.length > 0 && (
-            <div className="mt-4 flex gap-3 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-sm">
+            <div className="mt-4 flex gap-3 border-t border-line pt-4 text-sm" role="alert">
               <AlertTriangle className="mt-0.5 size-5 shrink-0 text-warn" aria-hidden />
               <ul className="space-y-1">{inputs.problems.map((p) => <li key={p}>{p}</li>)}</ul>
             </div>
@@ -115,19 +111,20 @@ export default function M1Page() {
             </fieldset>
             <div>
               <div className="mb-2 text-sm font-medium text-mute">Versions per scene</div>
-              <div className="inline-flex items-center gap-1 rounded-xl bg-soft p-1">
+              <div className="inline-flex items-center gap-1 rounded-xl border border-line p-1">
                 <Button variant="ghost" size="sm" aria-label="Fewer versions" onClick={() => setCandidates((c) => Math.max(1, c - 1))} icon={Minus} className="size-11 !px-0" />
                 <span className="w-8 text-center text-lg font-medium" aria-live="polite">{candidates}</span>
                 <Button variant="ghost" size="sm" aria-label="More versions" onClick={() => setCandidates((c) => Math.min(4, c + 1))} icon={Plus} className="size-11 !px-0" />
               </div>
             </div>
-            <div className="rounded-2xl bg-soft p-4">
+            <div className="border-t border-line pt-4">
               <div className="text-sm text-mute">{scenes.length} scene(s) × {models.length} model(s) × {candidates} version(s)</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="text-xl font-medium">{edits} edits</span>
-                <span className="text-mute">about ${estimate.toFixed(2)}</span>
+                <span className="text-xl font-medium tabular-nums">{edits} edits</span>
+                <span className="tabular-nums text-mute">about ${estimate.usd.toFixed(2)}</span>
               </div>
-              <p className="mt-1 text-xs text-mute">Estimate from your price table; the character sheet and judge calls add a little.</p>
+              <p className="mt-1 text-xs text-mute">From the price table and token assumptions in Settings, plus {settings.models.estimate.experimentExtraPct}% for the character sheet and judge calls.</p>
+              {estimate.unpriced.length > 0 && <p className="mt-1 text-xs text-warn">No price for {estimate.unpriced.join(", ")}: not counted.</p>}
             </div>
             <Button size="lg" icon={Play} loading={starting} onClick={start} disabled={!selectedReady || !scenes.length || !models.length} className="w-full">Run experiment</Button>
             {!selectedReady && <p className="text-sm text-mute">Add the missing files on the left first.</p>}

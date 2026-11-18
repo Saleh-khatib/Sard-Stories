@@ -4,18 +4,19 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertTriangle, Bookmark, CheckCircle2, Download, ImagePlus, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ZoomViewer } from "@/components/ZoomViewer";
-import { Badge, Button, Card, Field, PageHeader, ProgressBar, Segmented, cn, fieldCls, rise, stagger } from "@/components/ui";
+import { Badge, Button, Card, Field, IconButton, PageHeader, ProgressBar, Segmented, cn, fieldCls, rise, stagger } from "@/components/ui";
+import { imageCallCost } from "@/pipeline/estimate";
+import type { EstimateSettings, Price } from "@/settings/schema";
 import { SUPPORTED_RATIOS } from "@/pipeline/ratios";
 import type { StudioOptions } from "@/pipeline/studio";
 import type { BatchRec, JobRec, Preset, VersionRec } from "@/server/studio";
 
-type Settings = { enhance: { model: string; size: string; candidates: number }; models: { prices: Record<string, { inputPerM: number; outputImagePerM: number }> } };
+type Settings = { enhance: { model: string; size: string; candidates: number }; models: { prices: Record<string, Price>; estimate: EstimateSettings } };
 type Picked = { id: string; file: File; url: string };
 type Scene = (typeof SCENES)[number];
 
 const SCENES = ["front", "side", "back"] as const;
 const SIZES = ["1K", "2K", "4K"] as const;
-const TOKENS: Record<string, number> = { "1K": 1120, "2K": 1120, "4K": 2000 };
 const fileUrl = (f: string) => `/api/files/out/studio/${f}`;
 const LS_KEY = "studio-options-v1";
 const select = cn(fieldCls, "pr-8");
@@ -37,6 +38,8 @@ export default function StudioPage() {
   const [applyMsg, setApplyMsg] = useState<string | null>(null);
   const [presetId, setPresetId] = useState("");
   const [over, setOver] = useState(false);
+  const [naming, setNaming] = useState<string | null>(null);
+  const [armDelete, setArmDelete] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const refreshLists = useCallback(async () => {
@@ -64,6 +67,7 @@ export default function StudioPage() {
   useEffect(() => {
     if (!current || current.state !== "running") return;
     const t = setInterval(async () => {
+      if (document.hidden) return;
       const r = await fetch(`/api/studio/batch/${current.id}`);
       if (r.ok) {
         const b = (await r.json()).batch as BatchRec;
@@ -76,10 +80,11 @@ export default function StudioPage() {
 
   const imageModels = useMemo(() => (settings ? Object.keys(settings.models.prices).filter((m) => m.includes("image")) : []), [settings]);
   const jobCount = opts?.mode === "enhance" ? picked.length : 1;
+  // Before spending: the price table and token assumptions both come from Settings.
   const estimate = useMemo(() => {
-    const p = settings && opts ? settings.models.prices[opts.model] : undefined;
-    if (!p || !opts) return 0;
-    return jobCount * opts.versions * ((1500 * p.inputPerM + (TOKENS[opts.size] ?? 2000) * p.outputImagePerM) / 1e6);
+    if (!settings || !opts) return null;
+    const per = imageCallCost(settings.models.prices, settings.models.estimate, opts.model, opts.size);
+    return per === null ? null : jobCount * opts.versions * per;
   }, [settings, opts, jobCount]);
 
   if (!settings || !opts) return <div className="flex items-center gap-2 text-mute"><Loader2 className="size-4 animate-spin" aria-hidden /> Loading…</div>;
@@ -104,12 +109,11 @@ export default function StudioPage() {
     void refreshLists();
   };
 
-  const savePreset = async () => {
-    const name = window.prompt("Preset name", presets.find((p) => p.id === presetId)?.name ?? "");
-    if (!name) return;
+  const savePreset = async (name: string) => {
+    if (!name.trim()) return;
     const res = await fetch("/api/studio/presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, options: opts }) });
     const body = await res.json();
-    if (res.ok) { setPresets(body.presets); setPresetId(body.saved.id); } else setError(body.error);
+    if (res.ok) { setPresets(body.presets); setPresetId(body.saved.id); setNaming(null); } else setError(body.error);
   };
   const loadPreset = (id: string) => {
     setPresetId(id);
@@ -117,7 +121,8 @@ export default function StudioPage() {
     if (p) setOpts({ ...p.options });
   };
   const deletePreset = async () => {
-    if (!presetId || !window.confirm("Delete this preset?")) return;
+    if (!presetId) return;
+    setArmDelete(false);
     const res = await fetch(`/api/studio/presets?id=${presetId}`, { method: "DELETE" });
     setPresets((await res.json()).presets);
     setPresetId("");
@@ -128,8 +133,6 @@ export default function StudioPage() {
     if (res.ok) setCurrent((await res.json()).batch);
   };
   const apply = async (b: BatchRec, job: JobRec, n: number) => {
-    const v = job.versions.find((x) => x.n === n);
-    if (!window.confirm(`Replace the "${scene}" scene with this ${v?.width}×${v?.height} image?\n\nThe current scene and its mask are backed up first, and the mask is rescaled to the new size.`)) return;
     const res = await fetch("/api/studio/apply", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ batchId: b.id, jobId: job.id, n, scene }) });
     const body = await res.json();
     setApplyMsg(res.ok ? `Done: ${scene} is now ${body.size.join("×")}. ${body.notes.join("; ")}.` : `Not applied: ${body.error}`);
@@ -160,8 +163,20 @@ export default function StudioPage() {
                 {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </Field>
-            <Button variant="secondary" icon={Bookmark} onClick={savePreset}>Save preset</Button>
-            {presetId && <Button variant="ghost" icon={Trash2} onClick={deletePreset}>Delete preset</Button>}
+            {naming === null ? (
+              <>
+                <Button variant="ghost" icon={Bookmark} onClick={() => setNaming(presets.find((p) => p.id === presetId)?.name ?? "")}>Save as preset</Button>
+                {presetId && (armDelete
+                  ? <span className="flex items-center gap-2" role="alert"><Button variant="danger" size="sm" onClick={deletePreset}>Delete preset</Button><Button variant="ghost" size="sm" onClick={() => setArmDelete(false)}>Keep</Button></span>
+                  : <IconButton icon={Trash2} label="Delete this preset" onClick={() => setArmDelete(true)} />)}
+              </>
+            ) : (
+              <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void savePreset(naming); }}>
+                <Field label="Preset name"><input autoFocus className={cn(fieldCls, "w-48 font-normal")} value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setNaming(null); }} /></Field>
+                <Button type="submit" variant="secondary" disabled={!naming.trim()}>Save</Button>
+                <Button type="button" variant="ghost" onClick={() => setNaming(null)}>Cancel</Button>
+              </form>
+            )}
           </div>
         </div>
 
@@ -175,7 +190,7 @@ export default function StudioPage() {
             {picked.map((p) => (
               <motion.div key={p.id} layout initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.85 }} transition={{ type: "spring", stiffness: 420, damping: 30 }} className="relative">
                 <img src={p.url} alt={p.file.name} className="size-20 rounded-lg object-cover" />
-                <button onClick={() => setPicked((x) => x.filter((y) => y.id !== p.id))} className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-ink text-canvas" aria-label={`Remove ${p.file.name}`}><X className="size-3.5" aria-hidden /></button>
+                <button type="button" onClick={() => setPicked((x) => x.filter((y) => y.id !== p.id))} className="absolute -right-3 -top-3 grid size-11 place-items-center md:pointer-fine:-right-2 md:pointer-fine:-top-2 md:pointer-fine:size-7" aria-label={`Remove ${p.file.name}`}><span className="grid size-6 place-items-center rounded-full bg-ink text-canvas"><X className="size-3.5" aria-hidden /></span></button>
               </motion.div>
             ))}
           </AnimatePresence>
@@ -197,7 +212,7 @@ export default function StudioPage() {
             </button>
           )}
           <div className="ml-auto flex flex-wrap items-center gap-3">
-            <span className="text-sm text-mute">{jobCount} job{jobCount === 1 ? "" : "s"} × {opts.versions} · about ${estimate.toFixed(2)}</span>
+            <span className="text-sm tabular-nums text-mute">{jobCount} job{jobCount === 1 ? "" : "s"} × {opts.versions} · {estimate === null ? `no price for ${opts.model} in Settings` : `about $${estimate.toFixed(2)}`}</span>
             <Button size="lg" icon={Sparkles} loading={busy} disabled={!canRun} onClick={run}>Generate</Button>
           </div>
         </div>
@@ -259,13 +274,7 @@ function BatchView({ b, scene, setScene, onChoose, onRetry, apply, download, dow
               <b className="max-w-[40ch] truncate">{job.name}</b>
               <Badge tone={job.state === "done" ? "ok" : job.state === "error" ? "bad" : "info"}>{job.state}</Badge>
               {job.refSizes[0] && <span className="text-sm text-mute">input {job.refSizes[0].join("×")}</span>}
-              {job.selected !== null && (
-                <span className="ml-auto flex flex-wrap items-end gap-2">
-                  <Button size="sm" icon={Download} onClick={() => download(job)}>Download chosen</Button>
-                  <Field label="Replace scene"><select className={select} value={scene} onChange={(e) => setScene(e.target.value as Scene)}>{SCENES.map((s) => <option key={s}>{s}</option>)}</select></Field>
-                  <Button size="sm" variant="secondary" onClick={() => apply(b, job, job.selected as number)}>Use as scene</Button>
-                </span>
-              )}
+              {job.selected !== null && <ChosenActions job={job} scene={scene} setScene={setScene} onDownload={() => download(job)} onApply={() => apply(b, job, job.selected as number)} />}
             </div>
             {job.error && <p className="text-sm font-medium text-bad">{job.error}</p>}
             {failed && <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => onRetry(job)}>Retry the versions that failed</Button>}
@@ -282,6 +291,29 @@ function BatchView({ b, scene, setScene, onChoose, onRetry, apply, download, dow
       {applyMsg && <p className="text-sm font-medium">{applyMsg}</p>}
       <p className="text-sm text-mute">Enhancing regenerates the picture, so fine details can shift slightly. Check faces, text and edges at 100% before using a version as the new original.</p>
     </section>
+  );
+}
+
+/** What to do with a job's chosen version. Replacing an M1 test scene asks first, in place. */
+function ChosenActions({ job, scene, setScene, onDownload, onApply }: { job: JobRec; scene: Scene; setScene: (s: Scene) => void; onDownload: () => void; onApply: () => void }) {
+  const [armed, setArmed] = useState(false);
+  const v = job.versions.find((x) => x.n === job.selected);
+  return (
+    <span className="ml-auto flex flex-wrap items-end gap-2">
+      <Button size="sm" variant="ghost" icon={Download} onClick={onDownload}>Download</Button>
+      {armed ? (
+        <span className="flex flex-wrap items-center gap-2 text-sm" role="alert">
+          <span className="max-w-xs">Replace the M1 {scene} test scene with this {v?.width}×{v?.height} image? The current one and its mask are backed up first.</span>
+          <Button size="sm" variant="secondary" onClick={() => { setArmed(false); onApply(); }}>Replace</Button>
+          <Button size="sm" variant="ghost" onClick={() => setArmed(false)}>Cancel</Button>
+        </span>
+      ) : (
+        <>
+          <Field label="M1 test scene"><select className={select} value={scene} onChange={(e) => setScene(e.target.value as Scene)}>{SCENES.map((s) => <option key={s}>{s}</option>)}</select></Field>
+          <Button size="sm" variant="secondary" onClick={() => setArmed(true)}>Use as test scene</Button>
+        </>
+      )}
+    </span>
   );
 }
 
@@ -303,7 +335,7 @@ function VersionTile({ n, v, pending, selected, onChoose, onZoom }: { n: number;
         <div className="space-y-1 px-1 pb-1 text-xs">
           <div className="flex items-center justify-between gap-1">
             <span className="font-medium">#{n} · {v.width}×{v.height}</span>
-            <button onClick={onChoose} aria-pressed={selected} className={cn("inline-flex h-11 items-center gap-1 md:h-9 rounded-lg px-3 font-medium transition-colors", selected ? "bg-brand text-on-brand" : "border border-line hover:bg-soft")}>
+            <button onClick={onChoose} aria-pressed={selected} className={cn("inline-flex h-11 items-center gap-1 rounded-lg px-3 font-medium transition-colors md:pointer-fine:h-9", selected ? "bg-brand text-on-brand" : "border border-line hover:bg-soft")}>
               {selected && <CheckCircle2 className="size-3.5" aria-hidden />}{selected ? "Chosen" : "Choose"}
             </button>
           </div>

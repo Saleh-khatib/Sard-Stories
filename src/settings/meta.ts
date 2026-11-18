@@ -32,6 +32,11 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "models.maskSuggest": { label: "Head outline", hint: "Draws the outline when you click a head in Scenes.", section: "Jobs" },
   "models.ocr": { label: "Text read-back", hint: "Reads art text back letter for letter, tried in this order.", section: "Jobs" },
   "models.compare": { label: "Models to compare", hint: "Used by the M1 experiment in the Lab.", section: "Jobs" },
+  "models.estimate.inputTokensPerCall": { label: "Input tokens per call", unit: "tokens", hint: "Prompt and reference images, assumed for estimates.", section: "Estimates" },
+  "models.estimate.outputTokens1K": { label: "Output tokens for a 1K image", unit: "tokens", section: "Estimates" },
+  "models.estimate.outputTokens2K": { label: "Output tokens for a 2K image", unit: "tokens", section: "Estimates" },
+  "models.estimate.outputTokens4K": { label: "Output tokens for a 4K image", unit: "tokens", section: "Estimates" },
+  "models.estimate.experimentExtraPct": { label: "Extra for sheets and checks", unit: "%", hint: "Added to the M1 experiment estimate for the character sheet and judge calls.", section: "Estimates" },
   "models.prices": { label: "Price table", hint: "US dollars per million tokens. Used for estimates and the recorded cost of every call.", section: "Prices" },
 
   "generation.temperature": { label: "Temperature", hint: "Lower keeps results closer to the original. 0 to 2.", section: "Sampling" },
