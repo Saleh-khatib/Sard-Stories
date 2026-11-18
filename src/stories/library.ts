@@ -1,9 +1,10 @@
-import { isNull } from "drizzle-orm";
+import { desc, eq, inArray, isNull } from "drizzle-orm";
+import { join } from "node:path";
 import type { Db } from "../db/client";
-import { castMembers, orders, stories, storyPages, type StoryStatus } from "../db/schema";
+import { castMembers, childProfiles, orders, stories, storyPages, type StoryStatus } from "../db/schema";
 import { StorySettingsSchema, type StorySettings } from "./snapshot";
 import { publishCheck } from "./validate";
-import { orderCounts } from "./versions";
+import { getVersion, orderCounts } from "./versions";
 
 /** The Library: every story with what the cards and rows show, plus the totals and what needs attention. */
 
@@ -70,4 +71,28 @@ export async function needsAttention(db: Db, rows: LibraryRow[]): Promise<Attent
     if (unmapped) out.push({ storyId: r.id, name: r.name, kind: "unmapped", detail: `${unmapped} of ${check.pages.length} pages not mapped` });
   }
   return out;
+}
+
+export type StoryOrder = { id: string; name: string; status: string; storyVersion: number | null; createdAt: string; child: string | null; costUsd: number };
+
+/** The orders made from a story, newest first, with the version each one used. */
+export async function storyOrders(db: Db, storyId: string): Promise<StoryOrder[]> {
+  const rows = await db.select().from(orders).where(eq(orders.storyId, storyId)).orderBy(desc(orders.createdAt));
+  const kids = rows.length ? await db.select().from(childProfiles).where(inArray(childProfiles.orderId, rows.map((o) => o.id))) : [];
+  return rows.map((o) => ({ id: o.id, name: o.name, status: o.status, storyVersion: o.storyVersion, createdAt: o.createdAt, child: kids.find((k) => k.orderId === o.id && k.slotKey === "hero")?.name ?? kids.find((k) => k.orderId === o.id)?.name ?? null, costUsd: o.actualCost }));
+}
+
+export type PreviewPage = { number: number; url: string; width: number; height: number };
+export type Preview = { name: string; version: number | null; readingDirection: "ltr" | "rtl"; pages: PreviewPage[] };
+
+/** The pages to flip through: a published version's frozen copies, or the working copy (version null). */
+export async function previewPages(db: Db, storyId: string, version?: number | null): Promise<Preview> {
+  const [s] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
+  if (!s) throw new Error(`Story ${storyId} not found`);
+  if (version != null) {
+    const v = await getVersion(db, storyId, version);
+    return { name: v.snapshot.name, version, readingDirection: v.snapshot.settings.readingDirection, pages: v.snapshot.pages.map((p) => ({ number: p.number, url: urlOf(join(v.assetsDir, p.image)), width: p.width, height: p.height })) };
+  }
+  const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
+  return { name: s.name, version: null, readingDirection: StorySettingsSchema.parse(s.settings ?? {}).readingDirection, pages: pages.map((p) => ({ number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height })) };
 }

@@ -38,6 +38,13 @@ export const panelSlide: Variants = {
   exit: { opacity: 0, x: 16, transition: tween("fast") },
 };
 
+/** A sheet that slides in from the right edge over the page. */
+export const sheet: Variants = {
+  hidden: { x: "100%" },
+  show: { x: 0, transition: SPRING.soft },
+  exit: { x: "100%", transition: tween("base") },
+};
+
 /** Small popovers and dialogs. */
 export const fadeScale: Variants = {
   hidden: { opacity: 0, scale: 0.97 },

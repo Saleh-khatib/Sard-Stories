@@ -28,6 +28,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-konva": "19.2.7",
+    "react-pageflip": "2.0.3",
     "sharp": "^0.35.5",
     "ssim.js": "^3.5.0",
     "zod": "^4.6.7"

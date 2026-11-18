@@ -13,7 +13,7 @@ import { addCast, createStory, updateCast } from "../src/server/cast";
 import { saveInstance } from "../src/server/scenes";
 import { openStoryPage } from "../src/server/story-scenes";
 import { activity, history } from "../src/stories/events";
-import { libraryRows, libraryStats, needsAttention, queryLibrary } from "../src/stories/library";
+import { libraryRows, libraryStats, needsAttention, previewPages, queryLibrary, storyOrders } from "../src/stories/library";
 import { gridOf } from "../src/stories/snapshot";
 import { publishCheck } from "../src/stories/validate";
 import { PublishBlocked, archive, createDraftStory, deleteDraftStory, duplicate, getVersion, listVersions, publish, restore, saveStep, scenesForVersion, touchDraft, unarchive, updateStory, type Ctx } from "../src/stories/versions";
@@ -177,5 +177,15 @@ describe("library", () => {
     expect(await libraryStats(db, rows)).toEqual({ stories: 2, drafts: 1, published: 1, archived: 0, orders: 1 });
     expect(await needsAttention(db, rows)).toEqual([{ storyId: draft.id, name: "Bedtime Moon", kind: "draft", detail: "Draft, stopped at pages" }]);
     expect((await activity(db, 3)).map((e) => `${e.storyName}: ${e.action}`)).toEqual(["Bedtime Moon: step_saved", "Bedtime Moon: created", "Soccer Star: published"]);
+
+    // A story's orders with their version; previews of the live version and of the working copy.
+    expect(await storyOrders(db, storyId)).toEqual([expect.objectContaining({ id: "o1", storyVersion: 1, child: "A" })]);
+    const live = await previewPages(db, storyId, 1);
+    expect(live).toMatchObject({ name: "Soccer Star", version: 1, readingDirection: "ltr" });
+    expect(live.pages.map((p) => p.number)).toEqual([1, 2]);
+    expect(live.pages[0]!.url).toMatch(/\/versions\/v1\/assets\/pages\/p001\.png$/);
+    const working = await previewPages(db, storyId, null);
+    expect(working.version).toBeNull();
+    expect(working.pages[0]!.url).toMatch(/\/pages\/p01\.png$/);
   });
 });

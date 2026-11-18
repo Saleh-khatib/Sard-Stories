@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Crosshair, FlaskConical, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
+import { ChevronDown, Crosshair, FlaskConical, Library, SlidersHorizontal, Users, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -13,9 +13,9 @@ import { SkipLink, cn } from "./ui";
 type Item = { href: string; label: string; icon: LucideIcon };
 
 // The work, in the order it happens. Orders, sheets and the PDF join here in M4 and M5.
-const WORKFLOW: Item[] = [{ href: "/cast", label: "Cast", icon: Users }, { href: "/tag", label: "Scenes", icon: Crosshair }];
+const WORKFLOW: Item[] = [{ href: "/stories", label: "Stories", icon: Library }, { href: "/cast", label: "Cast", icon: Users }, { href: "/tag", label: "Scenes", icon: Crosshair }];
 const SETTINGS: Item = { href: "/settings", label: "Settings", icon: SlidersHorizontal };
-// A phone gets the workflow, one Lab tab (the Lab switches tools itself) and Settings.
+// A phone gets Stories, the workflow, one Lab tab (the Lab switches tools itself) and Settings.
 const MOBILE: (Item & { match: string[] })[] = [
   ...WORKFLOW.map((i) => ({ ...i, match: [i.href] })),
   { href: "/studio", label: "Lab", icon: FlaskConical, match: LAB.map((l) => l.href) },
@@ -25,7 +25,7 @@ const LAB_OPEN = "sard-nav-lab-open";
 
 function Brand() {
   return (
-    <Link href="/cast" className="flex min-h-11 items-center gap-3" aria-label="Sard Story Books home">
+    <Link href="/stories" className="flex min-h-11 items-center gap-3" aria-label="Sard Story Books home">
       <SardLogo className="h-9 w-auto text-ink" />
       <span className="text-lg font-medium leading-tight">Story Books</span>
     </Link>
@@ -95,7 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" tabIndex={-1} className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 outline-none md:px-10 md:pb-12 md:pt-10">{children}</main>
       </div>
 
-      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
+      <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line bg-surface px-1 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label="Main">
         {MOBILE.map((n) => {
           const on = n.match.some(active);
           return (
