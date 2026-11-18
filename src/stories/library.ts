@@ -5,6 +5,8 @@ import { castMembers, childProfiles, orders, stories, storyPages, type StoryStat
 import { StorySettingsSchema, type StorySettings } from "./snapshot";
 import { publishCheck } from "./validate";
 import { getVersion, orderCounts } from "./versions";
+import { listTexts } from "./content";
+import { ValidationError } from "../server/scenes";
 
 /** The Library: every story with what the cards and rows show, plus the totals and what needs attention. */
 
@@ -65,7 +67,7 @@ export async function needsAttention(db: Db, rows: LibraryRow[]): Promise<Attent
   const out: Attention[] = [];
   for (const r of rows) {
     if (r.status === "archived" || r.draftVersion == null) continue;
-    if (r.status === "draft") out.push({ storyId: r.id, name: r.name, kind: "draft", detail: r.draftStep ? `Draft, stopped at ${r.draftStep}` : "Draft, never published" });
+    if (r.status === "draft") out.push({ storyId: r.id, name: r.name, kind: "draft", detail: r.draftStep ? `Draft, stopped at the ${r.draftStep.replace(/-/g, " ")} step` : "Draft, never published" });
     const check = await publishCheck(db, r.id);
     const unmapped = check.pages.filter((p) => !p.mapped).length;
     if (unmapped) out.push({ storyId: r.id, name: r.name, kind: "unmapped", detail: `${unmapped} of ${check.pages.length} pages not mapped` });
@@ -95,4 +97,26 @@ export async function previewPages(db: Db, storyId: string, version?: number | n
   }
   const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
   return { name: s.name, version: null, readingDirection: StorySettingsSchema.parse(s.settings ?? {}).readingDirection, pages: pages.map((p) => ({ number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height })) };
+}
+
+export type DraftView = {
+  story: { id: string; name: string; status: StoryStatus; currentVersion: number | null; draftVersion: number | null; draftStep: string | null; detected: boolean; settings: StorySettings };
+  pages: { id: string; number: number; url: string; width: number; height: number; noCharacters: boolean }[];
+  characters: { id: string; name: string; tag: string; role: "main" | "secondary" | null; ages: { id: string; name: string; ageYears: number | null }[] }[];
+  texts: { id: string; pageId: string; style: string; text: string; textAr: string | null }[];
+};
+
+/** Everything the Create Story wizard shows about a story's working copy, in one read. */
+export async function draftView(db: Db, storyId: string): Promise<DraftView> {
+  const [s] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
+  if (!s) throw new ValidationError("Story not found", 404);
+  const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
+  const cast = await db.select().from(castMembers).where(eq(castMembers.storyId, storyId)).orderBy(castMembers.sortOrder);
+  const texts = await listTexts(db, storyId);
+  return {
+    story: { id: s.id, name: s.name, status: s.status, currentVersion: s.currentVersion, draftVersion: s.draftVersion, draftStep: s.draftStep, detected: !!s.detectedAt, settings: StorySettingsSchema.parse(s.settings ?? {}) },
+    pages: pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height, noCharacters: p.noCharacters })),
+    characters: cast.filter((c) => !c.parentId).map((c) => ({ id: c.id, name: c.name, tag: c.tag, role: c.role ?? null, ages: cast.filter((a) => a.parentId === c.id).map((a) => ({ id: a.id, name: a.name, ageYears: a.ageYears })) })),
+    texts: texts.map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr })),
+  };
 }

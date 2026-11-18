@@ -100,6 +100,7 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "stories.rtlLanguages": { label: "Right-to-left languages", hint: "Stories in these read right to left, so page 1 is on the right." },
   "stories.tags": { label: "Tags" },
   "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
+  "stories.textStyles": { label: "Text styles", hint: "Fonts, sizes and colours for each style come with the print settings." },
 
   "prompts.characterSheet": { label: "Character sheet", section: "Character sheets" },
   "prompts.ageSheet": { label: "Age sheet", section: "Character sheets" },

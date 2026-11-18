@@ -1,0 +1,52 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DraftView } from "@/stories/library";
+import { StorySettingsSchema, type StorySettings } from "@/stories/schema";
+import { applyAnswer } from "@/wizard/story-answers";
+import { api } from "../cast/data";
+import { libKeys } from "../stories/data";
+import { notifyStoryChanged } from "../story-context";
+
+export type { DraftView };
+export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[] };
+
+export const draftKey = (id: string | null) => ["story-draft", id] as const;
+
+export const useDraft = (id: string | null) =>
+  useQuery({ queryKey: draftKey(id), queryFn: () => api<DraftView>(`/api/stories/${id}/draft`), enabled: !!id });
+
+export const useStoryOptions = () =>
+  useQuery({ queryKey: ["settings", "stories"], queryFn: () => api<{ settings: { stories: StoryOptions } }>("/api/settings").then((r) => r.settings.stories), staleTime: 60_000 });
+
+const send = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/** Every wizard edit saves at once, then refreshes the draft, its publish check and the Library. */
+export function useWizardActions(id: string | null) {
+  const qc = useQueryClient();
+  const refresh = (storyId = id) => {
+    void qc.invalidateQueries({ queryKey: draftKey(storyId) });
+    if (storyId) void qc.invalidateQueries({ queryKey: libKeys.check(storyId) });
+    void qc.invalidateQueries({ queryKey: libKeys.all });
+    void qc.invalidateQueries({ queryKey: libKeys.activity });
+    notifyStoryChanged();
+  };
+  const m = <A, R>(fn: (a: A) => Promise<R>) => useMutation({ mutationFn: fn, onSettled: () => refresh() });
+  return {
+    create: useMutation({ mutationFn: (name: string) => api<{ story: { id: string } }>("/api/stories", send("POST", { name })).then((r) => r.story), onSettled: (s) => refresh(s?.id ?? null) }),
+    patch: m((b: { name?: string; settings?: StorySettings; step?: string; stepLabel?: string }) => api(`/api/stories/${id}`, send("PATCH", b))),
+    addPages: m((files: File[]) => { const fd = new FormData(); files.forEach((f) => fd.append("pages", f)); return api<{ added: { id: string }[] }>(`/api/stories/${id}/pages`, { method: "POST", body: fd }); }),
+    reorder: m((order: string[]) => api(`/api/stories/${id}/pages`, send("PATCH", { order }))),
+    replacePage: m(({ pageId, file }: { pageId: string; file: File }) => { const fd = new FormData(); fd.set("image", file); return api<{ keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, { method: "PUT", body: fd }); }),
+    deletePage: m((pageId: string) => api(`/api/stories/${id}/pages/${pageId}`, { method: "DELETE" })),
+    noCharacters: m(({ pageId, value }: { pageId: string; value: boolean }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { noCharacters: value }))),
+    saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
+    deleteText: m((textId: string) => api(`/api/stories/${id}/texts?textId=${encodeURIComponent(textId)}`, { method: "DELETE" })),
+    publish: m((note: string) => api<{ version: number }>(`/api/stories/${id}/publish`, send("POST", { note: note.trim() || undefined }))),
+    refresh,
+  };
+}
+
+/** The settings with one more answer, ready to save. */
+export const withAnswer = (draft: DraftView | null, options: StoryOptions | undefined, field: string, value: unknown) =>
+  applyAnswer(draft?.story.settings ?? StorySettingsSchema.parse({}), field, value, options?.rtlLanguages ?? []);

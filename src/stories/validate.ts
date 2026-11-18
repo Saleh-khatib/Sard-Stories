@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { castMembers, headDetections, instances, scenes, stories, storyPages } from "../db/schema";
+import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
+import { tokenProblems } from "./tokens";
 
 /**
  * Can this story be published? Every page must be mapped, and the story needs a main character.
@@ -9,7 +10,7 @@ import { castMembers, headDetections, instances, scenes, stories, storyPages } f
  *  - otherwise: the page has at least one zone, or the author marked it as having no characters.
  */
 
-export type Problem = { code: "no-name" | "no-pages" | "no-main" | "unmapped" | "unlinked-zone"; message: string; page?: number };
+export type Problem = { code: "no-name" | "no-pages" | "no-main" | "unmapped" | "unlinked-zone" | "bad-token"; message: string; page?: number };
 export type PageMapping = { pageId: string; number: number; mapped: boolean; zones: number; reason: string | null };
 export type PublishCheck = { ok: boolean; problems: Problem[]; warnings: string[]; pages: PageMapping[] };
 
@@ -50,5 +51,13 @@ export async function publishCheck(db: Db, storyId: string): Promise<PublishChec
     if (reason) problems.push({ code: "unmapped", page: p.number, message: `Page ${p.number}: ${reason}.` });
     return { pageId: p.id, number: p.number, mapped: !reason, zones: mine.length, reason };
   });
+  // Story text: every token must name a character of this story.
+  const texts = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
+  const slotTags = cast.filter((c) => !c.parentId).map((c) => c.tag);
+  for (const t of texts) {
+    const n = pages.find((p) => p.id === t.pageId)?.number;
+    for (const pr of [...tokenProblems(t.text, slotTags), ...tokenProblems(t.textAr ?? "", slotTags)]) problems.push({ code: "bad-token", page: n, message: `Page ${n} text: ${pr.message}.` });
+  }
+  if (pages.length && !texts.length) warnings.push("The story has no text yet.");
   return { ok: problems.length === 0, problems, warnings, pages: mapping };
 }

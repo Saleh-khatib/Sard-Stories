@@ -1,0 +1,153 @@
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import sharp from "sharp";
+import type { Db } from "../db/client";
+import { headDetections, instances, sceneRenders, scenes, storyPages, storyTexts } from "../db/schema";
+import { STORAGE_ROOT } from "../orders/service";
+import { ValidationError, scenesRoot } from "../server/scenes";
+import { touchDraft, type Ctx } from "./versions";
+
+/**
+ * What the wizard edits besides settings: the pages (add, reorder, replace, delete, "no characters") and the
+ * story text. Every change marks the story as edited, so a published story starts its next draft.
+ */
+
+const rid = () => randomBytes(4).toString("hex");
+const pagesDir = (root: string | undefined, storyId: string) => join(root ?? STORAGE_ROOT, "stories", storyId, "pages");
+
+async function pngSize(data: Buffer, label: string): Promise<{ width: number; height: number }> {
+  let meta;
+  try { meta = await sharp(data).metadata(); } catch { throw new ValidationError(`${label} is not a readable image`, 400); }
+  if (meta.format !== "png") throw new ValidationError(`${label} must be a lossless PNG (no JPEG or WebP)`, 400);
+  if (!meta.width || !meta.height) throw new ValidationError(`Could not read the size of ${label}`, 400);
+  return { width: meta.width, height: meta.height };
+}
+
+async function pagesOf(db: Db, storyId: string) {
+  return db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
+}
+
+async function page(db: Db, storyId: string, pageId: string) {
+  const [p] = await db.select().from(storyPages).where(and(eq(storyPages.id, pageId), eq(storyPages.storyId, storyId))).limit(1);
+  if (!p) throw new ValidationError("Page not found", 404);
+  return p;
+}
+
+/** Remove the working scene of a page and its zones (zones with render history stay, history is never deleted). */
+async function dropZones(ctx: Ctx, pageId: string) {
+  const working = await ctx.db.select().from(scenes).where(and(eq(scenes.storyPageId, pageId), isNull(scenes.storyVersionId)));
+  for (const sc of working) {
+    let kept = false;
+    for (const inst of await ctx.db.select().from(instances).where(eq(instances.sceneId, sc.id))) {
+      const used = await ctx.db.select({ id: sceneRenders.id }).from(sceneRenders).where(eq(sceneRenders.instanceId, inst.id)).limit(1);
+      if (used.length) kept = true; else await ctx.db.delete(instances).where(eq(instances.id, inst.id));
+    }
+    if (kept) await ctx.db.update(scenes).set({ storyPageId: null }).where(eq(scenes.id, sc.id));
+    else { await ctx.db.delete(scenes).where(eq(scenes.id, sc.id)); await rm(join(scenesRoot(ctx.root), sc.id), { recursive: true, force: true }); }
+  }
+}
+
+async function renumber(db: Db, storyId: string, order?: string[]) {
+  const pages = await pagesOf(db, storyId);
+  const ids = order ?? pages.map((p) => p.id);
+  for (const [i, id] of ids.entries()) await db.update(storyPages).set({ number: i + 1 }).where(eq(storyPages.id, id));
+}
+
+/** Add pages at the end, in the order given. Originals are stored byte for byte. */
+export async function addPages(ctx: Ctx, storyId: string, files: { name: string; data: Buffer }[]) {
+  if (!files.length) throw new ValidationError("Choose at least one page image", 400);
+  const sizes = await Promise.all(files.map((f) => pngSize(f.data, f.name)));
+  const dir = pagesDir(ctx.root, storyId);
+  await mkdir(dir, { recursive: true });
+  let n = (await pagesOf(ctx.db, storyId)).length;
+  const added = [];
+  for (const [i, f] of files.entries()) {
+    const id = `${storyId}-p${rid()}`;
+    const imagePath = join(dir, `${id.slice(storyId.length + 1)}.png`);
+    await writeFile(imagePath, f.data);
+    const row = { id, storyId, number: ++n, imagePath, ...sizes[i]! };
+    await ctx.db.insert(storyPages).values(row);
+    added.push(row);
+  }
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return added;
+}
+
+/** Put the pages in this order (every page id, once). */
+export async function reorderPages(ctx: Ctx, storyId: string, order: string[]) {
+  const pages = await pagesOf(ctx.db, storyId);
+  const have = new Set(pages.map((p) => p.id));
+  if (order.length !== pages.length || new Set(order).size !== order.length || order.some((id) => !have.has(id))) throw new ValidationError("The new order must list every page once", 400);
+  await renumber(ctx.db, storyId, order);
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/**
+ * Swap a page's image. Detected heads of the page are dropped (they belonged to the old image). Zones stay when the
+ * new image is the same size, since the art usually only got sharper; a different size drops them.
+ */
+export async function replacePage(ctx: Ctx, storyId: string, pageId: string, data: Buffer) {
+  const p = await page(ctx.db, storyId, pageId);
+  const size = await pngSize(data, `The new image for page ${p.number}`);
+  const sameSize = size.width === p.width && size.height === p.height;
+  await ctx.db.delete(headDetections).where(eq(headDetections.pageId, pageId));
+  if (!sameSize) await dropZones(ctx, pageId);
+  else for (const sc of await ctx.db.select().from(scenes).where(and(eq(scenes.storyPageId, pageId), isNull(scenes.storyVersionId)))) await writeFile(sc.originalPath, data);
+  // Version folders hold their own copies, so writing over the working file never touches a published version.
+  await writeFile(p.imagePath, data);
+  await ctx.db.update(storyPages).set(size).where(eq(storyPages.id, pageId));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return { keptZones: sameSize };
+}
+
+export async function deletePage(ctx: Ctx, storyId: string, pageId: string) {
+  await page(ctx.db, storyId, pageId);
+  await ctx.db.delete(storyTexts).where(eq(storyTexts.pageId, pageId));
+  await ctx.db.delete(headDetections).where(eq(headDetections.pageId, pageId));
+  await dropZones(ctx, pageId);
+  await ctx.db.delete(storyPages).where(eq(storyPages.id, pageId));
+  await renumber(ctx.db, storyId);
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/** The author says the page has no one to swap (a text page), so it needs no zones. */
+export async function setNoCharacters(ctx: Ctx, storyId: string, pageId: string, value: boolean) {
+  await page(ctx.db, storyId, pageId);
+  await ctx.db.update(storyPages).set({ noCharacters: value }).where(eq(storyPages.id, pageId));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+export type TextBlock = typeof storyTexts.$inferSelect;
+
+export async function listTexts(db: Db, storyId: string): Promise<TextBlock[]> {
+  const pages = await pagesOf(db, storyId);
+  const rows = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
+  const order = new Map(pages.map((p) => [p.id, p.number]));
+  return rows.sort((a, b) => (order.get(a.pageId) ?? 0) - (order.get(b.pageId) ?? 0) || a.sortOrder - b.sortOrder);
+}
+
+/** Add a text block, or change one (with its id). */
+export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null }): Promise<TextBlock> {
+  await page(ctx.db, storyId, t.pageId);
+  if (!t.style.trim()) throw new ValidationError("Choose a text style", 400);
+  const existing = t.id ? (await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, t.id), eq(storyTexts.storyId, storyId))).limit(1))[0] : undefined;
+  if (t.id && !existing) throw new ValidationError("Text block not found", 404);
+  const onPage = await ctx.db.select({ id: storyTexts.id }).from(storyTexts).where(eq(storyTexts.pageId, t.pageId));
+  const row = { storyId, pageId: t.pageId, style: t.style.trim(), text: t.text, textAr: t.textAr?.trim() ? t.textAr : null, sortOrder: existing?.sortOrder ?? onPage.length };
+  const id = existing?.id ?? `text-${rid()}`;
+  await ctx.db.insert(storyTexts).values({ id, ...row }).onConflictDoUpdate({ target: storyTexts.id, set: row });
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return { id, ...row };
+}
+
+export async function deleteText(ctx: Ctx, storyId: string, id: string) {
+  await ctx.db.delete(storyTexts).where(and(eq(storyTexts.id, id), eq(storyTexts.storyId, storyId)));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/** Text blocks for these pages (used when pages go away). */
+export async function deleteTextsOn(db: Db, pageIds: string[]) {
+  if (pageIds.length) await db.delete(storyTexts).where(inArray(storyTexts.pageId, pageIds));
+}

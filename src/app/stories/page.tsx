@@ -7,9 +7,9 @@ import { useRouter } from "next/navigation";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { api } from "@/components/cast/data";
 import { Drawer } from "@/components/stories/Drawer";
-import { ActivityList, AttentionList, StatsRow, StoryCard, StoryTable, editHref, type Panel, type RowActions } from "@/components/stories/LibraryParts";
+import { ActivityList, AttentionList, StatsRow, StoryCard, StoryTable, type Panel, type RowActions } from "@/components/stories/LibraryParts";
 import { PageFlipper } from "@/components/stories/PageFlipper";
-import { HistoryPanel, NewStoryPanel, OrdersPanel, VersionsPanel } from "@/components/stories/Panels";
+import { HistoryPanel, OrdersPanel, VersionsPanel } from "@/components/stories/Panels";
 import { useActivity, useLibrary, usePreview, useStoryActions, type LibraryRow } from "@/components/stories/data";
 import { Button, EmptyState, Field, IconButton, PageHeader, Segmented, cn, fieldCls } from "@/components/ui";
 import { notice } from "@/lib/motion";
@@ -32,7 +32,6 @@ export default function LibraryPage() {
   const [view, setView] = useState<"grid" | "table">("grid");
   const [panel, setPanel] = useState<{ row: LibraryRow; kind: Panel } | null>(null);
   const [preview, setPreview] = useState<{ row: LibraryRow; version: number | "live" } | null>(null);
-  const [newOpen, setNewOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -67,7 +66,7 @@ export default function LibraryPage() {
   return (
     <div>
       <PageHeader title="Stories" subtitle="Every story in one place: drafts, published versions and the orders made from them."
-        actions={<Button icon={Plus} onClick={() => setNewOpen(true)}>New story</Button>} />
+        actions={<Button icon={Plus} onClick={() => router.push("/stories/new")}>New story</Button>} />
 
       <section aria-label="Overview" className="mb-6 grid gap-4">
         <StatsRow stats={stats} />
@@ -122,7 +121,7 @@ export default function LibraryPage() {
         ) : !rows.length ? (
           filtered || tab !== "all"
             ? <EmptyState icon={Search} action={filtered ? <Button variant="secondary" onClick={clear}>Clear the filters</Button> : undefined}>No stories match.</EmptyState>
-            : <EmptyState icon={BookOpen} action={<Button icon={Plus} onClick={() => setNewOpen(true)}>New story</Button>}>No stories yet.</EmptyState>
+            : <EmptyState icon={BookOpen} action={<Button icon={Plus} onClick={() => router.push("/stories/new")}>New story</Button>}>No stories yet.</EmptyState>
         ) : view === "table" ? (
           <div className="hidden md:block"><StoryTable rows={rows} actions={actions} /></div>
         ) : null}
@@ -143,11 +142,6 @@ export default function LibraryPage() {
                 onRestore={(n) => actionsApi.restore.mutate({ id: panel.row.id, version: n }, { onSuccess: (r) => setMsg({ ok: true, text: `Restored v${n} as draft v${r.draftVersion}.${r.autosave ? " The unpublished work before it is kept as an autosave." : ""}` }), onError: fail })} />
             )}
             {panel.kind === "orders" && <OrdersPanel storyId={panel.row.id} />}
-          </Drawer>
-        )}
-        {newOpen && (
-          <Drawer key="new" title="New story" onClose={() => setNewOpen(false)}>
-            <NewStoryPanel busy={actionsApi.importStory.isPending} onCreate={(fd) => actionsApi.importStory.mutate(fd, { onSuccess: (s) => router.push(editHref(s)), onError: fail })} />
           </Drawer>
         )}
         {preview && <PageFlipper key="flip" preview={flip.data} loading={flip.isPending} title={preview.row.name} onClose={() => setPreview(null)} />}

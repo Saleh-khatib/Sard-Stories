@@ -55,6 +55,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const toggleLab = () => setLabOpen((v) => { try { localStorage.setItem(LAB_OPEN, v ? "0" : "1"); } catch { /* storage unavailable */ } return !v; });
   const showLab = labOpen || inLab;
 
+  // The Create Story wizard is a focused, full-screen task: no navigation behind it.
+  if (/^\/stories\/(new|[^/]+\/edit)(\/|$)/.test(path)) return <><SkipLink />{children}</>;
+
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_1fr]">
       <SkipLink />

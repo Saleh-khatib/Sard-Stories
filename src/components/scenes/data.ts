@@ -8,7 +8,8 @@ export type Kind = "character" | "art_text" | "fixed_person";
 export type Preview = { box: { left: number; top: number; width: number; height: number; ratio: string }; cropWidth: number; cropHeight: number; outputSize: string };
 export type PageRow = { pageId: string; number: number; width: number; height: number; url: string; sceneId: string | null; characters: number; fixedPeople: number; taggedHeads: number };
 export type SceneRow = { id: string; name: string; width: number; height: number; url: string | null; instances: number; fixedPeople: number; storyPageId: string | null };
-export type InstRow = { id: string; kind: Kind; slotKey: string; ageStage: string; view: string; originalWords: string | null; newWordsTemplate: string | null; maskUrl: string | null; preview: Preview | null };
+export type Features = { face: boolean; hair: boolean; neck: boolean; ears: boolean };
+export type InstRow = { id: string; kind: Kind; slotKey: string; ageStage: string; view: string; originalWords: string | null; newWordsTemplate: string | null; maskUrl: string | null; preview: Preview | null; castId?: string | null; anchor?: string | null; visibleFeatures?: Features | null };
 export type SceneDetail = { scene: { id: string; name: string; width: number; height: number; url: string | null; storyPageId: string | null }; instances: InstRow[] };
 export type Skipped = { name: string; reason: string };
 

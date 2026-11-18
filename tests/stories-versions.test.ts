@@ -175,7 +175,7 @@ describe("library", () => {
     expect(queryLibrary(rows, { age: 2 }).map((r) => r.name)).toEqual(["Bedtime Moon"]);
     expect(queryLibrary(rows, { sort: "mostOrdered" })[0]!.name).toBe("Soccer Star");
     expect(await libraryStats(db, rows)).toEqual({ stories: 2, drafts: 1, published: 1, archived: 0, orders: 1 });
-    expect(await needsAttention(db, rows)).toEqual([{ storyId: draft.id, name: "Bedtime Moon", kind: "draft", detail: "Draft, stopped at pages" }]);
+    expect(await needsAttention(db, rows)).toEqual([{ storyId: draft.id, name: "Bedtime Moon", kind: "draft", detail: "Draft, stopped at the pages step" }]);
     expect((await activity(db, 3)).map((e) => `${e.storyName}: ${e.action}`)).toEqual(["Bedtime Moon: step_saved", "Bedtime Moon: created", "Soccer Star: published"]);
 
     // A story's orders with their version; previews of the live version and of the working copy.

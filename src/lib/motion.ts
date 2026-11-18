@@ -68,5 +68,11 @@ export const step = (dir: -1 | 0 | 1): Variants => ({
   show: { opacity: 1, x: 0, y: 0, transition: tween("base") },
 });
 
+/** Wizard steps: forward slides in from the right, back from the left, with a fade. */
+export const slide = (dir: -1 | 0 | 1): Variants => ({
+  hidden: { opacity: 0, x: dir * 40 },
+  show: { opacity: 1, x: 0, transition: tween("slow") },
+});
+
 /** Above this many changed items a list skips layout animation and simply re-renders (bulk tag, accept all). */
 export const LAYOUT_ANIMATION_LIMIT = 60;

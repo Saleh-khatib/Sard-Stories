@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/
 import { dirname, join } from "node:path";
 import sharp from "sharp";
 import type { Db } from "../db/client";
-import { castMembers, headDetections, instances, orders, sceneRenders, scenes, stories, storyPages, storyVersions } from "../db/schema";
+import { castMembers, headDetections, instances, orders, sceneRenders, scenes, stories, storyPages, storyTexts, storyVersions } from "../db/schema";
 import { STORAGE_ROOT } from "../orders/service";
 import type { M1Settings } from "../settings/schema";
 import { ValidationError, createScene, scenesRoot } from "../server/scenes";
@@ -184,6 +184,8 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     }
   }
   // Pages that are not in the snapshot go, with their detections and working scenes.
+  // Text is replaced wholesale too.
+  await db.delete(storyTexts).where(eq(storyTexts.storyId, storyId));
   for (const p of oldPages.filter((x) => !keepPages.has(x.id))) {
     await db.delete(headDetections).where(eq(headDetections.pageId, p.id));
     for (const sc of working.filter((x) => x.storyPageId === p.id)) {
@@ -236,6 +238,9 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
       await db.insert(instances).values({ id: z.id, ...row }).onConflictDoUpdate({ target: instances.id, set: row });
     }
   }
+  for (const [i, t] of snap.texts.entries()) {
+    await db.insert(storyTexts).values({ id: t.id, storyId, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, sortOrder: i });
+  }
   await db.update(stories).set({ name: snap.name, settings: snap.settings, updatedAt: now() }).where(eq(stories.id, storyId));
 }
 
@@ -278,6 +283,7 @@ export async function duplicate(ctx: Ctx, storyId: string, name?: string): Promi
     pages: snapshot.pages.map((p) => ({ ...p, id: pageIds.get(p.id)! })),
     characters: snapshot.characters.map((c) => ({ ...c, id: castIds.get(c.id)!, parentId: c.parentId ? castIds.get(c.parentId) ?? null : null })),
     zones: snapshot.zones.map((z) => ({ ...z, id: zoneIds.get(z.id)!, pageId: pageIds.get(z.pageId)!, characterId: z.characterId ? castIds.get(z.characterId) ?? null : null, mask: z.mask.replace(z.id, zoneIds.get(z.id)!) })),
+    texts: snapshot.texts.map((t) => ({ ...t, id: rid("text"), pageId: pageIds.get(t.pageId)! })),
   };
   const sourceOf = new Map(Object.entries(files));
   for (const z of snapshot.zones) sourceOf.set(copy.zones.find((c) => c.id === zoneIds.get(z.id))!.mask, files[z.mask]!);
@@ -319,6 +325,7 @@ export async function deleteDraftStory(ctx: Ctx, storyId: string): Promise<void>
     await rm(join(scenesRoot(ctx.root), sc.id), { recursive: true, force: true });
   }
   await db.delete(headDetections).where(eq(headDetections.storyId, storyId));
+  await db.delete(storyTexts).where(eq(storyTexts.storyId, storyId));
   await db.delete(castMembers).where(eq(castMembers.storyId, storyId));
   await db.delete(storyPages).where(eq(storyPages.storyId, storyId));
   await db.delete(storyVersions).where(eq(storyVersions.storyId, storyId));

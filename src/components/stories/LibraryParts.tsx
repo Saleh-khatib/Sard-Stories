@@ -6,7 +6,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { fadeScale, listItem } from "@/lib/motion";
 import { previewUrl } from "../scenes/data";
-import { storyHref } from "../story-context";
+import { progress, stepOrFirst } from "@/wizard/engine";
+import { STORY_STEPS } from "@/wizard/story-steps";
 import { Button, Card, IconButton, StatusPill, cn } from "../ui";
 import { ago, type Attention, type LibraryRow, type Stats, type StoryEvent } from "./data";
 
@@ -19,8 +20,13 @@ export type RowActions = {
   onDelete: (r: LibraryRow) => void;
 };
 
-/** Where editing happens today. The Create Story wizard and the Story Detail page take over in the next phases. */
-export const editHref = (r: { id: string }) => storyHref("/cast", r.id);
+/** Editing opens the Create Story wizard where the story was left. (The Story Detail page comes in the next phase.) */
+export const editHref = (r: { id: string }) => `/stories/${r.id}/edit`;
+
+/** "Continue — Step 3 of 11" for a story whose draft is in progress. */
+export function continueText(r: Pick<LibraryRow, "draftStep">): string {
+  return r.draftStep ? `Continue — ${progress(STORY_STEPS, {}, stepOrFirst(STORY_STEPS, {}, r.draftStep).id).text}` : "Continue";
+}
 
 export function StatusBadge({ r }: { r: Pick<LibraryRow, "status" | "currentVersion" | "draftVersion"> }) {
   if (r.status === "archived") return <StatusPill status="info">Archived</StatusPill>;
@@ -162,7 +168,7 @@ export function StoryCard({ r, actions }: { r: LibraryRow; actions: RowActions }
         <p className="text-xs text-mute">Edited <time dateTime={r.lastEdited}>{ago(r.lastEdited)}</time></p>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
           {resume
-            ? <Link href={editHref(r)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink underline-offset-4 hover:underline md:pointer-fine:min-h-9">Continue{r.draftStep ? ` — ${r.draftStep}` : ""} →</Link>
+            ? <Link href={editHref(r)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-ink underline-offset-4 hover:underline md:pointer-fine:min-h-9">{continueText(r)} →</Link>
             : <Link href={editHref(r)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium md:pointer-fine:min-h-9"><Pencil className="size-4" aria-hidden />Edit</Link>}
           <QuickActions r={r} actions={actions} />
         </div>

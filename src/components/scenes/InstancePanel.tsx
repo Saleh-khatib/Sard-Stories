@@ -5,10 +5,10 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AGE_STAGES, VIEWS } from "@/db/enums";
 import { SPRING, listItem, notice } from "@/lib/motion";
-import { Button, Card, Field, IconButton, Kbd, Segmented, cn, fieldCls } from "../ui";
-import type { InstRow, Kind, Preview } from "./data";
+import { Button, Card, Check, Field, IconButton, Kbd, Segmented, cn, fieldCls } from "../ui";
+import type { Features, InstRow, Kind, Preview } from "./data";
 
-export type Draft = { id?: string; kind: Kind; slotKey: string; ageStage: string; view: string; originalWords: string; newWordsTemplate: string };
+export type Draft = { id?: string; kind: Kind; slotKey: string; ageStage: string; view: string; originalWords: string; newWordsTemplate: string; castId?: string | null; anchor?: string; visibleFeatures?: Features };
 export const emptyDraft = (slotKey = "hero"): Draft => ({ kind: "character", slotKey, ageStage: "child", view: "front", originalWords: "", newWordsTemplate: "" });
 
 /** Who a character instance can be: a person (any age) or one of their ages, from the story's cast. */
@@ -37,13 +37,19 @@ type Props = {
   canSave: boolean;
   onSave: () => void;
   onDelete: () => void;
+  /** The wizard's zones: anchor note and visible features. */
+  zoneFields?: boolean;
+  /** The grid cells the zone covers, "C3:E5". */
+  cells?: string | null;
 };
+const FEATURES: (keyof Features)[] = ["face", "hair", "neck", "ears"];
 
 /** The instances on this page, and the selected one's details. Sits beside the canvas so the art stays in view. */
 export function InstancePanel(p: Props) {
   const d = p.draft;
   const set = (patch: Partial<Draft>) => p.setDraft({ ...d, ...patch });
-  const castValue = p.cast?.find((o) => o.tag === d.slotKey && (o.stage === null || o.stage === d.ageStage))?.id ?? "";
+  const castValue = (d.castId && p.cast?.some((o) => o.id === d.castId) ? d.castId : p.cast?.find((o) => o.tag === d.slotKey && (o.stage === null || o.stage === d.ageStage))?.id) ?? "";
+  const feats = d.visibleFeatures ?? { face: true, hair: true, neck: true, ears: true };
   const [armed, setArmed] = useState(false);
   useEffect(() => setArmed(false), [p.selected]);
 
@@ -51,9 +57,9 @@ export function InstancePanel(p: Props) {
     <Card className="grid gap-4 !p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-lg">On this page</h2>
-        <IconButton icon={Plus} label="New instance" shortcut="N" onClick={() => p.onSelect("new")} />
+        <IconButton icon={Plus} label="New zone" shortcut="N" onClick={() => p.onSelect("new")} />
       </div>
-      {p.instances.length === 0 && <p className="text-sm text-mute">Nothing marked yet. Click a head on the page to start.</p>}
+      {p.instances.length === 0 && <p className="text-sm text-mute">Nothing marked yet. Draw a zone or click a head on the page.</p>}
       <ul className="grid gap-0.5">
         <AnimatePresence initial={false}>
           {p.instances.map((i) => {
@@ -71,14 +77,14 @@ export function InstancePanel(p: Props) {
         </AnimatePresence>
       </ul>
 
-      <section aria-label={p.selected === "new" ? "New instance" : "Edit instance"} className="grid gap-3 border-t border-line pt-4">
-        <h3 className="text-sm font-semibold">{p.selected === "new" ? "New instance" : "Edit instance"}</h3>
-        <Segmented id="kind" label="Instance kind" value={d.kind} onChange={(k) => set({ kind: k })} options={(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ value: k, label: k === "fixed_person" ? "Fixed" : KIND_LABEL[k] }))} className="w-full" />
+      <section aria-label={p.selected === "new" ? "New zone" : "Edit zone"} className="grid gap-3 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold">{p.selected === "new" ? "New zone" : "Edit zone"}</h3>
+        <Segmented id="kind" label="Zone kind" value={d.kind} onChange={(k) => set({ kind: k })} options={(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ value: k, label: k === "fixed_person" ? "Fixed" : KIND_LABEL[k] }))} className="w-full" />
         {d.kind === "fixed_person" && <p className="text-xs text-mute">A real person who must never change (a teammate, a coach). No edit mask may touch this one.</p>}
 
         {d.kind !== "fixed_person" && (p.cast ? (
-          <Field label="Character" hint={p.cast.length ? undefined : "Add characters in Cast first."}>
-            <select className={cn(fieldCls, "w-full font-normal")} value={castValue} onChange={(e) => { const o = p.cast!.find((x) => x.id === e.target.value); if (o) set({ slotKey: o.tag, ...(o.stage ? { ageStage: o.stage } : {}) }); }}>
+          <Field label="Character" hint={p.cast.length ? undefined : "Add a character first."}>
+            <select className={cn(fieldCls, "w-full font-normal")} value={castValue} onChange={(e) => { const o = p.cast!.find((x) => x.id === e.target.value); if (o) set({ slotKey: o.tag, castId: o.id, ...(o.stage ? { ageStage: o.stage } : {}) }); }}>
               {!castValue && <option value="">{d.slotKey ? `{${d.slotKey}} (not in Cast)` : "Choose…"}</option>}
               {p.cast.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
             </select>
@@ -102,6 +108,20 @@ export function InstancePanel(p: Props) {
           </>
         )}
 
+        {p.zoneFields && d.kind !== "fixed_person" && (
+          <Field label="Where they are" hint={p.cells ? `Grid ${p.cells.replace(":", "–")}. Say it in words, for the model and for anyone checking.` : "Say it in words, for the model and for anyone checking."}>
+            <textarea rows={2} className={cn(fieldCls, "h-auto resize-y py-2 font-normal")} value={d.anchor ?? ""} onChange={(e) => set({ anchor: e.target.value })} placeholder="For example: the boy in red, kicking the ball" />
+          </Field>
+        )}
+        {p.zoneFields && d.kind === "character" && (
+          <fieldset className="grid gap-2">
+            <legend className="mb-1.5 text-sm font-medium">Visible in this picture</legend>
+            <div className="flex flex-wrap gap-2">
+              {FEATURES.map((f) => <Check key={f} label={f[0]!.toUpperCase() + f.slice(1)} checked={feats[f]} onChange={() => set({ visibleFeatures: { ...feats, [f]: !feats[f] } })} />)}
+            </div>
+          </fieldset>
+        )}
+
         {p.preview && (
           <p className="text-sm text-mute">
             The model sees a <span className="tabular-nums text-ink">{p.preview.cropWidth}×{p.preview.cropHeight}</span> crop ({p.preview.box.ratio}) and returns {p.preview.outputSize}. Dashed box on the page.
@@ -117,17 +137,17 @@ export function InstancePanel(p: Props) {
         </AnimatePresence>
 
         <Button icon={Save} loading={p.saving} disabled={!p.canSave} onClick={p.onSave} className="w-full">
-          {p.selected === "new" ? "Save instance" : "Save changes"} <Kbd>⌘S</Kbd>
+          {p.selected === "new" ? "Save zone" : "Save changes"} <Kbd>⌘S</Kbd>
         </Button>
         {d.id && (
           armed ? (
             <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="min-w-0 flex-1">Delete this instance and its mask?</span>
+              <span className="min-w-0 flex-1">Delete this zone and its mask?</span>
               <Button size="sm" variant="danger" onClick={() => { setArmed(false); p.onDelete(); }}>Delete</Button>
               <Button size="sm" variant="ghost" onClick={() => setArmed(false)}>Keep</Button>
             </div>
           ) : (
-            <Button variant="ghost" size="sm" icon={Trash2} onClick={() => setArmed(true)} className="justify-self-start text-bad">Delete instance</Button>
+            <Button variant="ghost" size="sm" icon={Trash2} onClick={() => setArmed(true)} className="justify-self-start text-bad">Delete zone</Button>
           )
         )}
       </section>

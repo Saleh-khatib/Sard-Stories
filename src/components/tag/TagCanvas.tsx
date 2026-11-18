@@ -3,7 +3,7 @@
 import type Konva from "konva";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Circle, Image as KImage, Layer, Rect, Stage } from "react-konva";
+import { Circle, Image as KImage, Layer, Line, Rect, Stage, Text } from "react-konva";
 import { readToken } from "@/lib/colors";
 import { IconButton } from "../ui";
 import { drawStroke, type Pt, type Tool } from "./mask";
@@ -29,6 +29,8 @@ interface Props {
   onStroke: (pts: Pt[], erase: boolean) => void;
   onRect: (r: { x: number; y: number; w: number; h: number }) => void;
   onPoint: (p: { x: number; y: number }) => void;
+  /** Draw the 10 by 10 grid (columns A-J, rows 1-10) used to describe where a zone is. */
+  grid?: boolean;
 }
 
 function useImage(url: string | null): HTMLImageElement | null {
@@ -44,7 +46,7 @@ function useImage(url: string | null): HTMLImageElement | null {
   return url ? img : null;
 }
 
-export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint }: Props) {
+export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint, grid }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const maskNode = useRef<Konva.Image>(null);
@@ -208,6 +210,22 @@ export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, b
         <Layer listening={false} opacity={0.55}>
           <KImage ref={maskNode} image={maskCanvas} width={width} height={height} />
         </Layer>
+        {grid && (
+          <Layer listening={false}>
+            {Array.from({ length: 9 }, (_, i) => i + 1).map((i) => (
+              <Line key={`v${i}`} points={[(width * i) / 10, 0, (width * i) / 10, height]} stroke={ink.light} opacity={0.55} strokeWidth={1 / view.scale} shadowColor={ink.shadow} shadowBlur={1} />
+            ))}
+            {Array.from({ length: 9 }, (_, i) => i + 1).map((i) => (
+              <Line key={`h${i}`} points={[0, (height * i) / 10, width, (height * i) / 10]} stroke={ink.light} opacity={0.55} strokeWidth={1 / view.scale} shadowColor={ink.shadow} shadowBlur={1} />
+            ))}
+            {"ABCDEFGHIJ".split("").map((c, i) => (
+              <Text key={c} text={c} x={(width * (i + 0.5)) / 10 - 5 / view.scale} y={4 / view.scale} fontSize={13 / view.scale} fontStyle="bold" fill={ink.light} shadowColor={ink.shadow} shadowBlur={3} />
+            ))}
+            {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+              <Text key={n} text={String(n)} x={4 / view.scale} y={(height * (n - 0.5)) / 10 - 7 / view.scale} fontSize={13 / view.scale} fontStyle="bold" fill={ink.light} shadowColor={ink.shadow} shadowBlur={3} />
+            ))}
+          </Layer>
+        )}
         <Layer listening={false}>
           {cropBox && <Rect x={cropBox.left} y={cropBox.top} width={cropBox.width} height={cropBox.height} stroke={ink.crop} strokeWidth={2 / view.scale} dash={[10 / view.scale, 6 / view.scale]} />}
           {rectDraft && <Rect {...rectDraft} fill={ink.maskFill} stroke={ink.mask} strokeWidth={2 / view.scale} />}

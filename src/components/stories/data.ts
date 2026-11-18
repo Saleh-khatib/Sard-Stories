@@ -58,7 +58,6 @@ export function useStoryActions() {
     unarchive: useMutation({ mutationFn: (id: string) => api(`/api/stories/${id}/archive`, { method: "DELETE" }), onSettled: (_r, _e, id) => done(id) }),
     remove: useMutation({ mutationFn: (id: string) => api(`/api/stories/${id}`, { method: "DELETE" }), onSettled: () => done() }),
     restore: useMutation({ mutationFn: ({ id, version }: { id: string; version: number }) => api<{ draftVersion: number; autosave: string | null }>(`/api/stories/${id}/restore`, json({ version })), onSettled: (_r, _e, v) => done(v.id) }),
-    importStory: useMutation({ mutationFn: (form: FormData) => api<{ story: { id: string; pages: number } }>("/api/stories", { method: "POST", body: form }).then((r) => r.story), onSettled: () => done() }),
   };
 }
 

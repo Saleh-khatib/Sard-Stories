@@ -193,6 +193,7 @@ export const StoriesSchema = z.object({
   rtlLanguages: z.array(z.string()).default(["Arabic"]),
   tags: z.array(z.string()).default(["Sport", "Adventure", "Family", "Holiday", "Bedtime"]),
   accentColors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).default(["#f97316", "#256f82", "#16a34a", "#db2777", "#2563eb"]),
+  textStyles: z.array(z.string()).min(1).default(["Title", "Narration", "Dialogue", "Credit"]),
 });
 
 export const QueueSchema = z.object({

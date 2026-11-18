@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { notifyStoryChanged } from "../story-context";
 
 export type StoryRow = { id: string; name: string; detected: boolean; pages: number; heads: number; tagged: number; ignored: number };
-export type Cast = { id: string; name: string; tag: string; parentId: string | null; ageYears: number | null; ageStage: string | null; notes: string | null };
+export type Cast = { id: string; name: string; tag: string; parentId: string | null; ageYears: number | null; ageStage: string | null; notes: string | null; role?: "main" | "secondary" | null };
 export type Head = { id: string; page: number; box: [number, number, number, number]; cropUrl: string; castId: string | null; suggestedCastId: string | null; suggestedScore: number | null; ignored: boolean; note: string | null };
 export type Page = { id: string; number: number; width: number; height: number; url: string };
 export type Detail = { story: { id: string; name: string; detected: boolean; tuned: boolean }; pages: Page[]; cast: Cast[]; heads: Head[] };
@@ -116,8 +116,8 @@ export function useCastEdits(storyId: string | null) {
   const qc = useQueryClient();
   const done = () => refreshAll(qc, storyId);
   return {
-    add: useMutation({ mutationFn: (body: { name: string; parentId?: string; ageYears?: number }) => api<{ cast: Cast }>(`/api/stories/${storyId}/cast`, json("POST", body)).then((r) => r.cast), onSettled: done }),
-    patch: useMutation({ mutationFn: ({ id, body }: { id: string; body: Partial<Pick<Cast, "name" | "tag" | "notes" | "ageYears">> }) => api(`/api/stories/${storyId}/cast/${id}`, json("PATCH", body)), onSettled: done }),
+    add: useMutation({ mutationFn: (body: { name: string; parentId?: string; ageYears?: number; role?: "main" | "secondary" }) => api<{ cast: Cast }>(`/api/stories/${storyId}/cast`, json("POST", body)).then((r) => r.cast), onSettled: done }),
+    patch: useMutation({ mutationFn: ({ id, body }: { id: string; body: Partial<Pick<Cast, "name" | "tag" | "notes" | "ageYears" | "role">> }) => api(`/api/stories/${storyId}/cast/${id}`, json("PATCH", body)), onSettled: done }),
     remove: useMutation({ mutationFn: (id: string) => api(`/api/stories/${storyId}/cast/${id}`, { method: "DELETE" }), onSettled: done }),
   };
 }

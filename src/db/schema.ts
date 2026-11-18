@@ -156,6 +156,18 @@ export const storyVersions = sqliteTable("story_versions", {
   createdAt: text("created_at").notNull(),
 }, (t) => [uniqueIndex("story_versions_story_number").on(t.storyId, t.number)]);
 
+/** Story text, one block per row, on a page. Tokens such as {hero} and {hero.he} are filled in for each order. */
+export const storyTexts = sqliteTable("story_texts", {
+  id: text("id").primaryKey(),
+  storyId: text("story_id").notNull().references(() => stories.id),
+  pageId: text("page_id").notNull().references(() => storyPages.id),
+  style: text("style").notNull(),
+  text: text("text").notNull(),
+  /** The Arabic text, when the story is also sold in Arabic. */
+  textAr: text("text_ar"),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
 /** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */
 export const storyEvents = sqliteTable("story_events", {
   id: integer("id").primaryKey({ autoIncrement: true }),

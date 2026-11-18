@@ -1,8 +1,8 @@
 "use client";
 
-import { Archive, ArchiveRestore, BookOpen, CheckCircle2, Copy, FilePlus2, FileText, History as HistoryIcon, Loader2, Pencil, RotateCcw, Send, Trash2, Upload, type LucideIcon } from "lucide-react";
-import { useRef, useState } from "react";
-import { Badge, Button, EmptyState, Field, cn, fieldCls } from "../ui";
+import { Archive, ArchiveRestore, BookOpen, CheckCircle2, Copy, FilePlus2, FileText, History as HistoryIcon, Loader2, Pencil, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { Badge, Button, EmptyState, cn } from "../ui";
 import { ago, useEvents, useStoryOrders, useVersions } from "./data";
 
 const ICON: Record<string, LucideIcon> = {
@@ -82,36 +82,6 @@ export function OrdersPanel({ storyId }: { storyId: string }) {
         </li>
       ))}
     </ol>
-  );
-}
-
-/** Until the Create Story wizard (next phase), a new story starts as its name and its page images. */
-export function NewStoryPanel({ busy, onCreate }: { busy: boolean; onCreate: (form: FormData) => void }) {
-  const [name, setName] = useState("");
-  const [count, setCount] = useState(0);
-  const [err, setErr] = useState<string | null>(null);
-  const files = useRef<HTMLInputElement>(null);
-  return (
-    <form className="grid gap-4" onSubmit={(e) => {
-      e.preventDefault();
-      const list = files.current?.files;
-      if (!name.trim()) return setErr("Give the story a name.");
-      if (!list?.length) return setErr("Choose the page images.");
-      setErr(null);
-      const fd = new FormData();
-      fd.set("name", name.trim());
-      [...list].forEach((f) => fd.append("pages", f));
-      onCreate(fd);
-    }}>
-      <Field label="Story name"><input autoFocus className={cn(fieldCls, "font-normal")} value={name} onChange={(e) => setName(e.target.value)} placeholder="For example Soccer Star" /></Field>
-      <Field label="Page images" hint="Lossless PNG, one per page, named in page order (p01.png, p02.png…).">
-        <input ref={files} type="file" accept="image/png" multiple onChange={(e) => setCount(e.target.files?.length ?? 0)} className="min-h-11 py-2 text-sm font-normal" />
-      </Field>
-      {count > 0 && <p className="text-sm text-mute">{count} {count === 1 ? "page" : "pages"} chosen.</p>}
-      {err && <p className="text-sm font-medium text-bad" role="alert">{err}</p>}
-      <Button type="submit" icon={Upload} loading={busy} className="justify-self-start">Create the story</Button>
-      <p className="text-xs text-mute">It opens in Cast, where you tag the characters. The step-by-step Create Story wizard replaces this in the next phase.</p>
-    </form>
   );
 }
 

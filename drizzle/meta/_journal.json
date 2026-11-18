@@ -50,6 +50,13 @@
       "when": 1795023387989,
       "tag": "0006_backfill_story_history",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795024392762,
+      "tag": "0007_cuddly_the_anarchist",
+      "breakpoints": true
     }
   ]
 }

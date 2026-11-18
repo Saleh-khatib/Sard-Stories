@@ -1,66 +1,11 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { readFile } from "node:fs/promises";
-import { z } from "zod";
 import type { Db } from "../db/client";
-import { AGE_STAGES, INSTANCE_KINDS, VIEWS, castMembers, headDetections, instances, scenes, stories, storyPages } from "../db/schema";
+import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { binaryBBox, readMaskBinary } from "../pipeline/maskops";
 
-/**
- * A story version as data: settings, pages, characters and zones (the masked areas the app may change).
- * Asset paths are relative to the version folder, so a snapshot plus its folder is the whole version.
- */
-
-export const StorySettingsSchema = z.object({
-  artStyle: z.string().default(""),
-  ageMin: z.number().int().min(0).nullable().default(null),
-  ageMax: z.number().int().min(0).nullable().default(null),
-  language: z.string().default(""),
-  readingDirection: z.enum(["ltr", "rtl"]).default("ltr"),
-  accentColor: z.string().default(""),
-  tags: z.array(z.string()).default([]),
-});
-export type StorySettings = z.infer<typeof StorySettingsSchema>;
-
-export const VisibleFeaturesSchema = z.object({ face: z.boolean(), hair: z.boolean(), neck: z.boolean(), ears: z.boolean() });
-export const DEFAULT_FEATURES = { face: true, hair: true, neck: true, ears: true } as const;
-
-const RectSchema = z.object({ x: z.number().int(), y: z.number().int(), w: z.number().int(), h: z.number().int() });
-
-export const SnapshotSchema = z.object({
-  schema: z.literal(1),
-  name: z.string(),
-  settings: StorySettingsSchema,
-  pages: z.array(z.object({
-    id: z.string(), number: z.number().int(), image: z.string(), width: z.number().int(), height: z.number().int(),
-    /** Nothing to swap on this page (a text page): it needs no zones. */
-    noCharacters: z.boolean(),
-  })),
-  characters: z.array(z.object({
-    id: z.string(), parentId: z.string().nullable(), role: z.enum(["main", "secondary"]).nullable(),
-    name: z.string(), tag: z.string(), ageYears: z.number().int().nullable(), notes: z.string().nullable(),
-  })),
-  zones: z.array(z.object({
-    id: z.string(), pageId: z.string(), characterId: z.string().nullable(),
-    kind: z.enum(INSTANCE_KINDS), slotKey: z.string(), ageStage: z.enum(AGE_STAGES), view: z.enum(VIEWS),
-    rect: RectSchema, grid: z.string(), mask: z.string(),
-    anchor: z.string().nullable(), visibleFeatures: VisibleFeaturesSchema,
-    originalWords: z.string().nullable(), newWordsTemplate: z.string().nullable(),
-  })),
-  /** Story text boxes, added with the wizard's text step. */
-  texts: z.array(z.object({ id: z.string(), pageId: z.string(), style: z.string(), text: z.string() })).default([]),
-});
-export type Snapshot = z.infer<typeof SnapshotSchema>;
-
-/** The 10 by 10 grid cells a rectangle covers, columns A to J and rows 1 to 10: "C3:E5", or "C3" for one cell. */
-export function gridOf(r: { x: number; y: number; w: number; h: number }, width: number, height: number): string {
-  const col = (x: number) => "ABCDEFGHIJ"[Math.min(9, Math.max(0, Math.floor((x / width) * 10)))]!;
-  const row = (y: number) => Math.min(10, Math.max(1, Math.floor((y / height) * 10) + 1));
-  const a = `${col(r.x)}${row(r.y)}`, b = `${col(r.x + Math.max(0, r.w - 1))}${row(r.y + Math.max(0, r.h - 1))}`;
-  return a === b ? a : `${a}:${b}`;
-}
-
-export const pageAsset = (n: number) => `assets/pages/p${String(n).padStart(3, "0")}.png`;
-export const maskAsset = (zoneId: string) => `assets/masks/${zoneId}.png`;
+export * from "./schema";
+import { DEFAULT_FEATURES, SnapshotSchema, StorySettingsSchema, gridOf, maskAsset, pageAsset, type Snapshot } from "./schema";
 
 /** The working copy of a story as a snapshot, with where each asset file is now (absolute or project-relative paths). */
 export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshold: number): Promise<{ snapshot: Snapshot; files: Record<string, string> }> {
@@ -71,6 +16,7 @@ export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshol
   const pageIds = pages.map((p) => p.id);
   const working = pageIds.length ? await db.select().from(scenes).where(and(inArray(scenes.storyPageId, pageIds), isNull(scenes.storyVersionId))) : [];
   const zones = working.length ? await db.select().from(instances).where(inArray(instances.sceneId, working.map((s) => s.id))).orderBy(instances.sortOrder) : [];
+  const texts = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
   const heads = story.detectedAt ? await db.select({ pageId: headDetections.pageId, ignored: headDetections.ignored }).from(headDetections).where(eq(headDetections.storyId, storyId)) : [];
 
   const files: Record<string, string> = {};
@@ -88,7 +34,9 @@ export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshol
     }),
     characters: cast.map((c) => ({ id: c.id, parentId: c.parentId, role: c.role ?? null, name: c.name, tag: c.tag, ageYears: c.ageYears, notes: c.notes })),
     zones: [],
-    texts: [],
+    texts: texts
+      .sort((a, b) => (pages.find((p) => p.id === a.pageId)?.number ?? 0) - (pages.find((p) => p.id === b.pageId)?.number ?? 0) || a.sortOrder - b.sortOrder)
+      .map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr })),
   };
   for (const z of zones) {
     const scene = working.find((s) => s.id === z.sceneId)!;
