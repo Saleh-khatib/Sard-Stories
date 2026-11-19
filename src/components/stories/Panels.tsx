@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, ArchiveRestore, BookOpen, CheckCircle2, Copy, FilePlus2, FileText, History as HistoryIcon, Loader2, Pencil, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArchiveRestore, BookOpen, CheckCircle2, Copy, FilePlus2, FileText, GitCompare, History as HistoryIcon, Loader2, Pencil, RotateCcw, Send, Trash2, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Badge, Button, EmptyState, cn } from "../ui";
 import { ago, useEvents, useStoryOrders, useVersions } from "./data";
@@ -32,14 +32,14 @@ export function HistoryPanel({ storyId }: { storyId: string }) {
   );
 }
 
-export function VersionsPanel({ storyId, onPreview, onRestore, restoring }: { storyId: string; onPreview: (n: number) => void; onRestore: (n: number) => void; restoring: boolean }) {
+export function VersionsPanel({ storyId, onPreview, onRestore, onCompare, restoring }: { storyId: string; onPreview: (n: number) => void; onRestore: (n: number) => void; onCompare?: (older: number, n: number) => void; restoring: boolean }) {
   const q = useVersions(storyId);
   const [armed, setArmed] = useState<number | null>(null);
   if (q.isPending) return <Loading />;
   if (!q.data?.length) return <EmptyState icon={Send}>Not published yet. Publishing saves v1, frozen, with its own copy of every page.</EmptyState>;
   return (
     <ol className="grid divide-y divide-line">
-      {q.data.map((v) => (
+      {q.data.map((v, i) => (
         <li key={v.number} className="grid gap-1.5 py-3">
           <div className="flex items-center gap-2">
             <span className="text-base font-medium tabular-nums">v{v.number}</span>
@@ -54,8 +54,9 @@ export function VersionsPanel({ storyId, onPreview, onRestore, restoring }: { st
               <span className="flex gap-2"><Button size="sm" variant="secondary" loading={restoring} onClick={() => { setArmed(null); onRestore(v.number); }}>Restore as draft</Button><Button size="sm" variant="ghost" onClick={() => setArmed(null)}>Cancel</Button></span>
             </div>
           ) : (
-            <span className="flex gap-1">
+            <span className="flex flex-wrap gap-1">
               <Button size="sm" variant="ghost" icon={BookOpen} onClick={() => onPreview(v.number)}>Preview</Button>
+              {onCompare && q.data[i + 1] && <Button size="sm" variant="ghost" icon={GitCompare} onClick={() => onCompare(q.data[i + 1]!.number, v.number)}>Compare with v{q.data[i + 1]!.number}</Button>}
               <Button size="sm" variant="ghost" icon={RotateCcw} onClick={() => setArmed(v.number)}>Restore</Button>
             </span>
           )}

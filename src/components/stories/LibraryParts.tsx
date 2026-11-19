@@ -20,8 +20,9 @@ export type RowActions = {
   onDelete: (r: LibraryRow) => void;
 };
 
-/** Editing opens the Create Story wizard where the story was left. (The Story Detail page comes in the next phase.) */
+/** Editing opens the Create Story wizard where the story was left; the title opens the Story Detail page. */
 export const editHref = (r: { id: string }) => `/stories/${r.id}/edit`;
+export const detailHref = (r: { id: string }, tab?: "pages" | "history" | "versions" | "orders") => `/stories/${r.id}${tab ? `?tab=${tab}` : ""}`;
 
 /** "Continue — Step 3 of 11" for a story whose draft is in progress. */
 export function continueText(r: Pick<LibraryRow, "draftStep">): string {
@@ -82,7 +83,7 @@ export function AttentionList({ items }: { items: Attention[] | undefined }) {
         <ul className="divide-y divide-line">
           {items.map((a) => (
             <li key={`${a.storyId}-${a.kind}`}>
-              <Link href={editHref({ id: a.storyId })} className="flex min-h-11 items-center gap-2 py-2 text-sm hover:text-ink">
+              <Link href={a.kind === "draft" ? editHref({ id: a.storyId }) : detailHref({ id: a.storyId }, "pages")} className="flex min-h-11 items-center gap-2 py-2 text-sm hover:text-ink">
                 {a.kind === "draft" ? <FileClock className="size-4 shrink-0 text-warn" aria-hidden /> : <AlertTriangle className="size-4 shrink-0 text-warn" aria-hidden />}
                 <span className="min-w-0 flex-1"><span className="font-medium">{a.name}</span> <span className="text-mute">— {a.detail}</span></span>
               </Link>
@@ -161,7 +162,7 @@ export function StoryCard({ r, actions }: { r: LibraryRow; actions: RowActions }
       </button>
       <div className="flex flex-1 flex-col gap-2 p-4">
         <div className="flex items-start gap-2">
-          <Link href={editHref(r)} className="flex min-h-11 min-w-0 flex-1 items-center text-lg font-medium leading-tight hover:underline md:pointer-fine:min-h-0">{r.name}</Link>
+          <Link href={detailHref(r)} className="flex min-h-11 min-w-0 flex-1 items-center text-lg font-medium leading-tight hover:underline md:pointer-fine:min-h-0">{r.name}</Link>
           <StatusBadge r={r} />
         </div>
         <p className="text-sm text-mute"><span className="font-medium text-ink">{versionText(r)}</span> · {meta(r)}</p>
@@ -200,7 +201,7 @@ export function StoryTable({ rows, actions }: { rows: LibraryRow[]; actions: Row
               <th scope="row" className="py-2 pl-4 pr-2 text-left font-normal">
                 <span className="flex items-center gap-3">
                   <span className="size-11 shrink-0 overflow-hidden rounded-lg bg-stage">{r.cover && <img src={previewUrl(r.cover, 96)} alt="" loading="lazy" className="size-full object-contain" />}</span>
-                  <Link href={editHref(r)} className="font-medium hover:underline">{r.name}</Link>
+                  <Link href={detailHref(r)} className="font-medium hover:underline">{r.name}</Link>
                 </span>
               </th>
               <td className="px-2"><StatusBadge r={r} /></td>

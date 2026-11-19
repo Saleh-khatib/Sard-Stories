@@ -3,12 +3,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { StoryEvent } from "@/stories/events";
 import type { Attention, LibraryQuery, LibraryRow, Preview, StoryOrder } from "@/stories/library";
+import type { Comparison } from "@/stories/compare";
 import type { PageMapping, Problem } from "@/stories/validate";
 import type { VersionSummary } from "@/stories/versions";
 import { api } from "../cast/data";
 import { notifyStoryChanged } from "../story-context";
 
-export type { Attention, LibraryRow, Preview, StoryEvent, StoryOrder, VersionSummary };
+export type { Attention, Comparison, LibraryRow, Preview, StoryEvent, StoryOrder, VersionSummary };
 export type Stats = { stories: number; drafts: number; published: number; archived: number; orders: number };
 
 export const libKeys = {
@@ -20,6 +21,7 @@ export const libKeys = {
   orders: (id: string) => ["story-orders", id] as const,
   preview: (id: string, v: number | "working" | "live") => ["story-preview", id, v] as const,
   check: (id: string) => ["story-check", id] as const,
+  compare: (id: string, a: number | "working", b: number | "working") => ["story-compare", id, a, b] as const,
 };
 
 export function useLibrary(q: LibraryQuery) {
@@ -39,17 +41,20 @@ export const useVersions = (id: string) => useQuery({ queryKey: libKeys.versions
 export const useStoryOrders = (id: string) => useQuery({ queryKey: libKeys.orders(id), queryFn: () => api<{ orders: StoryOrder[] }>(`/api/stories/${id}/orders`).then((r) => r.orders) });
 export const usePreview = (id: string, v: number | "working" | "live") =>
   useQuery({ queryKey: libKeys.preview(id, v), queryFn: () => api<Preview>(`/api/stories/${id}/preview${v === "live" ? "" : `?version=${v}`}`), enabled: !!id });
+/** What changed between two versions (or a version and the draft). Two published versions are kept a minute (version folders never change); the draft is read fresh. */
+export const useCompare = (id: string, a: number | "working" | null, b: number | "working" | null) =>
+  useQuery({ queryKey: libKeys.compare(id, a ?? 0, b ?? 0), queryFn: () => api<Comparison>(`/api/stories/${id}/compare?a=${a}&b=${b}`), enabled: !!id && a != null && b != null && a !== b, staleTime: a === "working" || b === "working" ? 0 : 60_000, placeholderData: keepPreviousData });
 export const useCheck = (id: string) => useQuery({ queryKey: libKeys.check(id), queryFn: () => api<{ ok: boolean; problems: Problem[]; warnings: string[]; pages: PageMapping[] }>(`/api/stories/${id}/check`) });
 
 const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-/** Story actions from the Library. Each refreshes the Library, the feed and the story's own lists. */
+/** Story actions from the Library and the Story Detail page. Each refreshes the Library, the feed and the story's own lists. */
 export function useStoryActions() {
   const qc = useQueryClient();
   const done = (id?: string) => {
     void qc.invalidateQueries({ queryKey: libKeys.all });
     void qc.invalidateQueries({ queryKey: libKeys.activity });
-    if (id) for (const k of [libKeys.events(id), libKeys.versions(id), libKeys.check(id)]) void qc.invalidateQueries({ queryKey: k });
+    if (id) for (const k of [libKeys.events(id), libKeys.versions(id), libKeys.check(id), libKeys.orders(id), ["story-draft", id], ["story-compare", id]]) void qc.invalidateQueries({ queryKey: k });
     notifyStoryChanged();
   };
   return {

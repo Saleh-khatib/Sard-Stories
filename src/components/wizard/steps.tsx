@@ -176,7 +176,7 @@ export function PreviewStep({ draft, actions, go }: StepProps) {
         <div className="grid justify-items-center gap-3 text-center" role="status">
           <StatusPill status="ok">v{published} is live</StatusPill>
           <p className="text-mute">The version is frozen with its own copy of every page. Editing the story from now on starts v{published + 1} as a draft.</p>
-          <Link href="/stories" className="inline-flex min-h-11 items-center rounded-xl bg-brand px-6 font-medium text-on-brand hover:bg-brand-hover">Back to Stories</Link>
+          <Link href={`/stories/${id}`} className="inline-flex min-h-11 items-center rounded-xl bg-brand px-6 font-medium text-on-brand hover:bg-brand-hover">Open the story</Link>
         </div>
       ) : (
         <form className="mx-auto grid w-full max-w-md gap-4" onSubmit={(e) => {

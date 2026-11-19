@@ -17,7 +17,7 @@ export type LibraryRow = {
   pages: number; characters: number; orders: number; createdAt: string; lastEdited: string; cover: string | null; settings: StorySettings;
 };
 
-const urlOf = (p: string) => `/api/files/${p.split("\\").join("/")}`;
+export const urlOf = (p: string) => `/api/files/${p.split("\\").join("/")}`;
 
 export async function libraryRows(db: Db): Promise<LibraryRow[]> {
   const rows = await db.select().from(stories);
@@ -100,7 +100,7 @@ export async function previewPages(db: Db, storyId: string, version?: number | n
 }
 
 export type DraftView = {
-  story: { id: string; name: string; status: StoryStatus; currentVersion: number | null; draftVersion: number | null; draftStep: string | null; detected: boolean; settings: StorySettings };
+  story: { id: string; name: string; status: StoryStatus; currentVersion: number | null; draftVersion: number | null; draftStep: string | null; detected: boolean; settings: StorySettings; createdAt: string; updatedAt: string };
   pages: { id: string; number: number; url: string; width: number; height: number; noCharacters: boolean }[];
   characters: { id: string; name: string; tag: string; role: "main" | "secondary" | null; ages: { id: string; name: string; ageYears: number | null }[] }[];
   texts: { id: string; pageId: string; style: string; text: string; textAr: string | null }[];
@@ -114,7 +114,7 @@ export async function draftView(db: Db, storyId: string): Promise<DraftView> {
   const cast = await db.select().from(castMembers).where(eq(castMembers.storyId, storyId)).orderBy(castMembers.sortOrder);
   const texts = await listTexts(db, storyId);
   return {
-    story: { id: s.id, name: s.name, status: s.status, currentVersion: s.currentVersion, draftVersion: s.draftVersion, draftStep: s.draftStep, detected: !!s.detectedAt, settings: StorySettingsSchema.parse(s.settings ?? {}) },
+    story: { id: s.id, name: s.name, status: s.status, currentVersion: s.currentVersion, draftVersion: s.draftVersion, draftStep: s.draftStep, detected: !!s.detectedAt, settings: StorySettingsSchema.parse(s.settings ?? {}), createdAt: s.createdAt, updatedAt: s.updatedAt ?? s.createdAt },
     pages: pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height, noCharacters: p.noCharacters })),
     characters: cast.filter((c) => !c.parentId).map((c) => ({ id: c.id, name: c.name, tag: c.tag, role: c.role ?? null, ages: cast.filter((a) => a.parentId === c.id).map((a) => ({ id: a.id, name: a.name, ageYears: a.ageYears })) })),
     texts: texts.map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr })),

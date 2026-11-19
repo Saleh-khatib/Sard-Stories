@@ -101,7 +101,7 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
         </div>
         <div className="flex items-center justify-end gap-1">
           {step.skippable && storyId && <Button variant="ghost" onClick={() => void skip()}>Skip</Button>}
-          <IconButton icon={X} label="Save and leave the wizard" onClick={() => router.push("/stories")} />
+          <IconButton icon={X} label="Save and leave the wizard" onClick={() => router.push(storyId ? `/stories/${storyId}` : "/stories")} />
         </div>
       </header>
 

@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Minus, Plus, ScanFace } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCastEdits } from "../cast/data";
 import { SceneEditor, type Msg } from "../scenes/SceneEditor";
@@ -26,6 +27,8 @@ export function MappingStep({ step, draft, actions, advance, setError }: StepPro
   const openPage = useOpenPage(storyId);
   const [pageId, setPageId] = useState<string | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
+  // ?page= opens a given page (from the Story Detail page); otherwise the first page still to map.
+  const wanted = useSearchParams().get("page");
 
   // Zones saved in the editor change what is mapped: refresh the ticks and the draft.
   useOnStoryChanged(useCallback(() => {
@@ -38,8 +41,8 @@ export function MappingStep({ step, draft, actions, advance, setError }: StepPro
   const list = draft?.pages ?? [];
   useEffect(() => {
     if (pageId || !list.length || !check.data) return;
-    setPageId((list.find((p) => !mapping.get(p.id)?.mapped) ?? list[0]!).id);
-  }, [pageId, list, check.data, mapping]);
+    setPageId((list.find((p) => p.id === wanted) ?? list.find((p) => !mapping.get(p.id)?.mapped) ?? list[0]!).id);
+  }, [pageId, list, check.data, mapping, wanted]);
 
   const current = list.find((p) => p.id === pageId) ?? null;
   const row = pages.data?.find((p) => p.pageId === pageId) ?? null;
