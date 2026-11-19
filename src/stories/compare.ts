@@ -96,6 +96,8 @@ function pageChanges(a: Side, b: Side, pa: Snapshot["pages"][number], pb: Snapsh
     if (o.text !== t.text) out.push(`Text changed: ${q(o.text)} → ${q(t.text)}`);
     if ((o.textAr ?? "") !== (t.textAr ?? "")) out.push(t.textAr ? (o.textAr ? "Arabic text changed" : "Arabic text added") : "Arabic text removed");
     if (o.style !== t.style) out.push(`Text style ${o.style} → ${t.style}`);
+    const at = (b: typeof t.box) => (b ? `${b.x},${b.y},${b.w},${b.h}` : "");
+    if (at(o.box) !== at(t.box)) out.push(!t.box ? `Text ${q(t.text)} taken off the page` : o.box ? `Text ${q(t.text)} moved` : `Text ${q(t.text)} placed on the page`);
   }
   const tidb = new Set(tb.map((t) => t.id));
   for (const o of ta) if (!tidb.has(o.id)) out.push(`Text removed: ${q(o.text)}`);

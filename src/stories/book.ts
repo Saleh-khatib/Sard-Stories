@@ -99,3 +99,46 @@ export function brokenSpreads(pictures: { id: string; number: number; layout: La
 export function storyPageSize(s: { pageWidthMm: number | null; pageHeightMm: number | null }): PageSize | null {
   return s.pageWidthMm && s.pageHeightMm ? { widthMm: s.pageWidthMm, heightMm: s.pageHeightMm } : null;
 }
+
+/** A rectangle in pixels of a page's picture (a spread's box is on the whole spread). */
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** Whole pixels, inside the picture, at least 1 by 1. */
+export function clampBox(b: Box, width: number, height: number): Box {
+  const x = Math.min(Math.max(0, Math.round(b.x)), width - 1), y = Math.min(Math.max(0, Math.round(b.y)), height - 1);
+  return { x, y, w: Math.max(1, Math.min(width - x, Math.round(b.w))), h: Math.max(1, Math.min(height - y, Math.round(b.h))) };
+}
+
+/** The same place on a picture of another size (a replaced page). */
+export const scaleBox = (b: Box, from: { width: number; height: number }, to: { width: number; height: number }): Box =>
+  clampBox({ x: (b.x * to.width) / from.width, y: (b.y * to.height) / from.height, w: (b.w * to.width) / from.width, h: (b.h * to.height) / from.height }, to.width, to.height);
+
+/** The same place after the picture is cut to `r` (a crop, or one half of a split). */
+export const cutBox = (b: Box, r: { left: number; top: number; width: number; height: number }): Box => {
+  const x0 = Math.max(b.x, r.left), y0 = Math.max(b.y, r.top);
+  const x1 = Math.min(b.x + b.w, r.left + r.width), y1 = Math.min(b.y + b.h, r.top + r.height);
+  return clampBox({ x: x0 - r.left, y: y0 - r.top, w: x1 - x0, h: y1 - y0 }, r.width, r.height);
+};
+
+export type TextPlacement = {
+  /** The half of a spread the box sits on (by its centre); null on a single page. */
+  half: "left" | "right" | null;
+  /** The box runs across the fold of a spread, so the binding cuts the words in two. */
+  crossesFold: boolean;
+  /** Closer than the safe margin to the trim or to the fold; null when the book has no page size yet. */
+  outsideSafe: boolean | null;
+  /** The safe area, in pixels of the picture, for drawing it. */
+  safe: { mx: number; my: number } | null;
+};
+
+/** Where a text box sits on the printed book, and whether it keeps clear of the trim and the fold. */
+export function textPlacement(b: Box, pic: { width: number; height: number; layout: Layout }, size: PageSize | null, safeMm: number): TextPlacement {
+  const spread = pic.layout === "spread";
+  const fold = pic.width / 2;
+  const half = spread ? (b.x + b.w / 2 < fold ? "left" : "right") : null;
+  const crossesFold = spread && b.x < fold && b.x + b.w > fold;
+  if (!size) return { half, crossesFold, outsideSafe: null, safe: null };
+  const mx = (safeMm * pic.width) / ((spread ? 2 : 1) * size.widthMm), my = (safeMm * pic.height) / size.heightMm;
+  const outsideSafe = b.x < mx || b.y < my || b.x + b.w > pic.width - mx || b.y + b.h > pic.height - my || (spread && b.x < fold + mx && b.x + b.w > fold - mx);
+  return { half, crossesFold, outsideSafe, safe: { mx, my } };
+}

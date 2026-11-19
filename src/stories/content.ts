@@ -7,7 +7,7 @@ import type { Db } from "../db/client";
 import { headDetections, instances, sceneRenders, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { STORAGE_ROOT } from "../orders/service";
 import { ValidationError, scenesRoot } from "../server/scenes";
-import { cropToShape, fitLayout, guessPageSize, parsePageSize, storyPageSize, type Layout, type PageSize } from "./book";
+import { clampBox, cropToShape, cutBox, fitLayout, guessPageSize, parsePageSize, scaleBox, storyPageSize, type Box, type Layout, type PageSize } from "./book";
 import { StorySettingsSchema } from "./schema";
 import { touchDraft, type Ctx } from "./versions";
 
@@ -29,6 +29,15 @@ async function pngSize(data: Buffer, label: string): Promise<{ width: number; he
 
 async function pagesOf(db: Db, storyId: string) {
   return db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
+}
+
+/** Move each placed text box on a page when its picture changes: a new place, and maybe a new page. */
+async function moveBoxes(db: Db, pageId: string, to: (b: Box) => { pageId: string; box: Box }) {
+  for (const t of await db.select().from(storyTexts).where(eq(storyTexts.pageId, pageId))) {
+    if (!t.box) continue;
+    const n = to(t.box);
+    await db.update(storyTexts).set({ pageId: n.pageId, box: n.box }).where(eq(storyTexts.id, t.id));
+  }
 }
 
 async function page(db: Db, storyId: string, pageId: string) {
@@ -125,6 +134,7 @@ export async function replacePage(ctx: Ctx, storyId: string, pageId: string, dat
   // A new shape may be a different layout; the same size keeps the author's choice.
   const layout = sameSize ? p.layout : layoutFor(ctx, storyPageSize(await storySettings(ctx.db, storyId)), size.width, size.height);
   await ctx.db.update(storyPages).set({ ...size, layout }).where(eq(storyPages.id, pageId));
+  if (!sameSize) await moveBoxes(ctx.db, pageId, (b) => ({ pageId, box: scaleBox(b, p, size) }));
   await touchDraft(ctx.db, storyId, ctx.actor);
   return { keptZones: sameSize };
 }
@@ -174,6 +184,11 @@ export async function splitPage(ctx: Ctx, storyId: string, pageId: string) {
   order.splice(order.indexOf(pageId) + 1, 0, id);
   await ctx.db.insert(storyPages).values({ id, storyId, number: order.length, imagePath, width: second.width, height: p.height, layout: "single", noCharacters: p.noCharacters });
   await renumber(ctx.db, storyId, order);
+  // Text goes with the half its box is on (by its centre); text not placed yet stays on the first page.
+  await moveBoxes(ctx.db, pageId, (b) => {
+    const r = b.x + b.w / 2 < half ? left : right;
+    return { pageId: r === first ? pageId : id, box: cutBox(b, r) };
+  });
   await touchDraft(ctx.db, storyId, ctx.actor);
   return { pages: [pageId, id] };
 }
@@ -193,6 +208,7 @@ export async function cropPage(ctx: Ctx, storyId: string, pageId: string) {
   await dropZones(ctx, pageId);
   await writeFile(p.imagePath, data);
   await ctx.db.update(storyPages).set({ width: r.width, height: r.height }).where(eq(storyPages.id, pageId));
+  await moveBoxes(ctx.db, pageId, (b) => ({ pageId, box: cutBox(b, r) }));
   await touchDraft(ctx.db, storyId, ctx.actor);
   return { width: r.width, height: r.height, keptZones: false };
 }
@@ -224,18 +240,30 @@ export async function listTexts(db: Db, storyId: string): Promise<TextBlock[]> {
 }
 
 /** Add a text block, or change one (with its id). */
-export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[] }): Promise<TextBlock> {
-  await page(ctx.db, storyId, t.pageId);
+export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: Box | null }): Promise<TextBlock> {
+  const pg = await page(ctx.db, storyId, t.pageId);
   if (!t.style.trim()) throw new ValidationError("Choose a text style", 400);
   const existing = t.id ? (await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, t.id), eq(storyTexts.storyId, storyId))).limit(1))[0] : undefined;
   if (t.id && !existing) throw new ValidationError("Text block not found", 404);
   const onPage = await ctx.db.select({ id: storyTexts.id }).from(storyTexts).where(eq(storyTexts.pageId, t.pageId));
   const row = { storyId, pageId: t.pageId, style: t.style.trim(), text: t.text, textAr: t.textAr?.trim() ? t.textAr : null, sortOrder: existing?.sortOrder ?? onPage.length,
-    plainNames: t.plainNames === undefined ? existing?.plainNames ?? [] : [...new Set(t.plainNames.map((n) => n.trim()).filter(Boolean))] };
+    plainNames: t.plainNames === undefined ? existing?.plainNames ?? [] : [...new Set(t.plainNames.map((n) => n.trim()).filter(Boolean))],
+    box: t.box === undefined ? existing?.box ?? null : t.box && clampBox(t.box, pg.width, pg.height) };
   const id = existing?.id ?? `text-${rid()}`;
   await ctx.db.insert(storyTexts).values({ id, ...row }).onConflictDoUpdate({ target: storyTexts.id, set: row });
   await touchDraft(ctx.db, storyId, ctx.actor);
   return { id, ...row };
+}
+
+/** Place a text block on its page (or take it off with null), leaving its words as they are. */
+export async function placeText(ctx: Ctx, storyId: string, id: string, box: Box | null): Promise<Box | null> {
+  const [t] = await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, id), eq(storyTexts.storyId, storyId))).limit(1);
+  if (!t) throw new ValidationError("Text block not found", 404);
+  const pg = await page(ctx.db, storyId, t.pageId);
+  const placed = box && clampBox(box, pg.width, pg.height);
+  await ctx.db.update(storyTexts).set({ box: placed }).where(eq(storyTexts.id, id));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return placed;
 }
 
 export async function deleteText(ctx: Ctx, storyId: string, id: string) {

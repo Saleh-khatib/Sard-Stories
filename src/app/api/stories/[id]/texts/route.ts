@@ -1,11 +1,23 @@
 import { NextResponse } from "next/server";
 import { storyCtx, storyError } from "@/server/story-http";
-import { deleteText, listTexts, saveText } from "@/stories/content";
+import { ValidationError } from "@/server/scenes";
+import { deleteText, listTexts, placeText, saveText } from "@/stories/content";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 type P = { params: Promise<{ id: string }> };
+
+/** A box of four finite numbers, null to take the text off the page, undefined to leave it as it is. */
+function boxOf(b: unknown): { x: number; y: number; w: number; h: number } | null | undefined {
+  if (b === undefined) return undefined;
+  if (b === null) return null;
+  const o = b as Record<string, unknown>;
+  const n = (k: string) => (typeof o[k] === "number" && Number.isFinite(o[k]) ? (o[k] as number) : NaN);
+  const box = { x: n("x"), y: n("y"), w: n("w"), h: n("h") };
+  if (Object.values(box).some(Number.isNaN)) throw new ValidationError("A text box needs x, y, w and h in pixels", 400);
+  return box;
+}
 
 export async function GET(_req: Request, { params }: P) {
   try {
@@ -15,11 +27,22 @@ export async function GET(_req: Request, { params }: P) {
   }
 }
 
-/** Add or change a text block: { id?, pageId, style, text, textAr?, plainNames? }. */
+/** Add or change a text block: { id?, pageId, style, text, textAr?, plainNames?, box? }. */
 export async function POST(req: Request, { params }: P) {
   try {
-    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null; plainNames?: string[] };
-    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr, plainNames: Array.isArray(body.plainNames) ? body.plainNames.map(String) : undefined }) });
+    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null };
+    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr, plainNames: Array.isArray(body.plainNames) ? body.plainNames.map(String) : undefined, box: boxOf(body.box) }) });
+  } catch (e) {
+    return storyError(e);
+  }
+}
+
+/** Place a text block on its page without touching its words: { textId, box } (box null takes it off). */
+export async function PATCH(req: Request, { params }: P) {
+  try {
+    const body = (await req.json()) as { textId?: string; box?: unknown };
+    if (!body.textId) return NextResponse.json({ error: "textId is required" }, { status: 400 });
+    return NextResponse.json({ box: await placeText(await storyCtx(), (await params).id, body.textId, boxOf(body.box ?? null) ?? null) });
   } catch (e) {
     return storyError(e);
   }

@@ -118,7 +118,7 @@ function CharacterRow({ c, onPatch }: { c: TextCharacter; onPatch: (b: Character
 }
 
 /** Who the preview reads as: a name and a gender for each character (only the genders orders may pick), or the longest name. */
-export function PreviewBar({ characters, preview, setPreview, longest, setLongest, longestName }: { characters: TextCharacter[]; preview: Preview; setPreview: (f: (p: Preview) => Preview) => void; longest: boolean; setLongest: (v: boolean) => void; longestName: string }) {
+export function PreviewBar({ characters, preview, setPreview, longest, setLongest, longestName, action }: { characters: TextCharacter[]; preview: Preview; setPreview: (f: (p: Preview) => Preview) => void; longest: boolean; setLongest: (v: boolean) => void; longestName: string; action?: React.ReactNode }) {
   if (!characters.length) return null;
   return (
     <section aria-label="Preview the text as" className="z-10 -mx-4 border-b border-line bg-canvas/95 px-4 py-3 backdrop-blur sm:sticky sm:top-0">
@@ -138,6 +138,7 @@ export function PreviewBar({ characters, preview, setPreview, longest, setLonges
           );
         })}
         <Check label={`Longest name (${longestName.length} letters)`} checked={longest} onChange={() => setLongest(!longest)} />
+        {action}
       </div>
     </section>
   );

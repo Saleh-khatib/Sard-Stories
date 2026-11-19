@@ -7,30 +7,48 @@ import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "r
 import { tween } from "@/lib/motion";
 import { previewUrl } from "../scenes/data";
 import { bookPages } from "@/stories/book";
-import { IconButton, Kbd, cn } from "../ui";
+import { IconButton, Kbd } from "../ui";
 import type { Preview } from "./data";
+import type { PreviewText } from "@/stories/library";
+import type { SlotValue } from "@/stories/tokens";
+import { TextLayer, drawnSlots } from "./text-layer";
 
 // The flip book touches the DOM on load, so it only runs in the browser.
 const HTMLFlipBook = dynamic(() => import("react-pageflip"), { ssr: false });
 
 type FlipApi = { pageFlip: () => { flipNext: () => void; flipPrev: () => void } | undefined };
 
-/** One book page: a whole single picture, or one half of a spread (the picture drawn twice as wide and shifted). */
-const Page = forwardRef<HTMLDivElement, { src: string | null; n: number; half: "left" | "right" | null }>(function Page({ src, n, half }, ref) {
+type PageProps = {
+  src: string | null; n: number; half: "left" | "right" | null; pic: { width: number; height: number } | null;
+  pageW: number; pageH: number; texts: PreviewText[]; slots: Record<string, SlotValue>; rtl: boolean;
+};
+
+/**
+ * One book page: a whole single picture, or one half of a spread (the spread drawn across two pages' width and
+ * shifted). The picture keeps its shape, centred; its text is drawn over it at the same scale.
+ */
+const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, n, half, pic, pageW, pageH, texts, slots, rtl }, ref) {
+  const sheetW = half ? 2 * pageW : pageW;
+  const s = pic ? Math.min(sheetW / pic.width, pageH / pic.height) : 0;
+  const dw = pic ? pic.width * s : sheetW, dh = pic ? pic.height * s : pageH;
   return (
     <div ref={ref} className="overflow-hidden bg-white">
-      {src && (half ? (
+      {src && (
         <div className="relative size-full overflow-hidden">
-          <img src={src} alt={`Page ${n}, ${half} half of a spread`} loading="lazy" decoding="async" draggable={false}
-            className={cn("absolute top-0 h-full w-[200%] max-w-none object-cover", half === "right" ? "-left-full" : "left-0")} />
+          <div className="absolute top-0" style={{ left: half === "right" ? -pageW : 0, width: sheetW, height: pageH }}>
+            <div className="absolute text-black" style={{ left: (sheetW - dw) / 2, top: (pageH - dh) / 2, width: dw, height: dh }}>
+              <img src={src} alt={half ? `Page ${n}, ${half} half of a spread` : `Page ${n}`} loading="lazy" decoding="async" draggable={false} className="size-full max-w-none" />
+              <TextLayer texts={texts} scale={s} slots={slots} rtl={rtl} />
+            </div>
+          </div>
         </div>
-      ) : <img src={src} alt={`Page ${n}`} loading="lazy" decoding="async" draggable={false} className="size-full object-contain" />)}
+      )}
     </div>
   );
 });
 
 /** The book as it will be read: two pages side by side on a wide screen, one on a phone. Right-to-left books open from the right. */
-export function PageFlipper({ preview, loading, title, onClose }: { preview: Preview | undefined; loading: boolean; title: string; onClose: () => void }) {
+export function PageFlipper({ preview, loading, title, onClose, slots: given }: { preview: Preview | undefined; loading: boolean; title: string; onClose: () => void; slots?: Record<string, SlotValue> }) {
   const book = useRef<FlipApi | null>(null);
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState({ w: 1200, h: 800 });
@@ -42,11 +60,18 @@ export function PageFlipper({ preview, loading, title, onClose }: { preview: Pre
     const byId = new Map(preview.pages.map((p) => [p.id, p]));
     const list = bookPages(preview.pages, rtl).map((b) => {
       const pic = b.pageId ? byId.get(b.pageId) : undefined;
-      return { ...b, src: pic ? previewUrl(pic.url, b.half ? 2800 : 1400) : null };
+      return { ...b, src: pic ? previewUrl(pic.url, b.half ? 2800 : 1400) : null, pic: pic ? { width: pic.width, height: pic.height } : null };
     });
-    if (rtl && list.length % 2) list.push({ number: list.length + 1, pageId: null, half: null, src: null });
+    if (rtl && list.length % 2) list.push({ number: list.length + 1, pageId: null, half: null, src: null, pic: null });
     return rtl ? list.reverse() : list;
   }, [preview, rtl]);
+  // The text reads with the names and genders the screen gives, else each character as drawn.
+  const slots = useMemo(() => given ?? drawnSlots(preview?.characters ?? []), [given, preview]);
+  const textsOn = useMemo(() => {
+    const m = new Map<string, PreviewText[]>();
+    for (const t of preview?.texts ?? []) m.set(t.pageId, [...(m.get(t.pageId) ?? []), t]);
+    return m;
+  }, [preview]);
   // One book page's shape: the story's page size, else the first picture's (half of it for a spread).
   const first = preview?.pages[0];
   const aspect = preview?.pageSize ? preview.pageSize.widthMm / preview.pageSize.heightMm
@@ -107,7 +132,7 @@ export function PageFlipper({ preview, loading, title, onClose }: { preview: Pre
             showPageCorners disableFlipByClick={false} className="" style={{}}
             onFlip={(e: { data: number }) => setIndex(e.data)}
           >
-            {pages.map((p) => <Page key={p.number} n={p.number} src={p.src} half={p.half} />)}
+            {pages.map((p) => <Page key={p.number} n={p.number} src={p.src} half={p.half} pic={p.pic} pageW={pageW} pageH={Math.round(pageH)} texts={(p.pageId && textsOn.get(p.pageId)) || []} slots={slots} rtl={rtl} />)}
           </HTMLFlipBook>
         )}
         <IconButton icon={ChevronRight} label={rtl ? "Previous page" : "Next page"} shortcut="ArrowRight" onClick={rtl ? prev : next} className="!text-white hover:!bg-white/15" />

@@ -1,14 +1,18 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, Plus, Trash2, Undo2, UserRound } from "lucide-react";
+import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, LayoutTemplate, Plus, Trash2, Undo2, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
+import { bookPages, storyPageSize, textPlacement } from "@/stories/book";
 import { textCharacter, type TextCharacter } from "@/stories/characters";
 import { findNames, genderedToken, renderTokens, tokenChoices, tokeniseHit, tokenProblems, type Gender, type NameHit, type SlotValue } from "@/stories/tokens";
 import { previewUrl } from "../scenes/data";
 import { Button, Field, IconButton, Kbd, cn, fieldCls } from "../ui";
 import type { DraftView } from "./data";
+import { PageFlipper } from "../stories/PageFlipper";
+import { usePreview as useBookPreview } from "../stories/data";
+import { PagePlacer } from "./PagePlacer";
 import { CharactersCard, PreviewBar, slotsOf, usePreview } from "./TextCharacters";
 import type { StepProps } from "./Wizard";
 
@@ -25,7 +29,15 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
   const characters = useMemo(() => (draft?.characters ?? []).map(textCharacter), [draft?.characters]);
   const { preview, setPreview, longest, setLongest } = usePreview(characters);
   const [charErr, setCharErr] = useState<string | null>(null);
+  // One page at a time is open for placing its text.
+  const [placing, setPlacing] = useState<string | null>(null);
+  const [book, setBook] = useState(false);
+  const flip = useBookPreview(book && draft ? draft.story.id : "", "working");
   if (!draft) return null;
+  const rtl = draft.story.settings.readingDirection === "rtl";
+  const size = storyPageSize(draft.story.settings);
+  const safeMm = options?.textSafeMm ?? 10;
+  const printed = bookPages(draft.pages, rtl);
   const longestName = options?.longestName ?? "Christopherson";
   const slots = slotsOf(characters, preview, longest ? longestName : null);
   const rules: Rules = {
@@ -42,7 +54,8 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
       <CharactersCard characters={characters} error={charErr}
         onPatch={(castId, body) => { setCharErr(null); actions.character.mutate({ castId, body }, { onError: (e) => setCharErr(e instanceof Error ? e.message : String(e)) }); }} />
 
-      <PreviewBar characters={characters} preview={preview} setPreview={setPreview} longest={longest} setLongest={setLongest} longestName={longestName} />
+      <PreviewBar characters={characters} preview={preview} setPreview={setPreview} longest={longest} setLongest={setLongest} longestName={longestName}
+        action={<Button variant="secondary" icon={BookOpen} disabled={!draft.pages.length} onClick={() => setBook(true)}>Read it in the book</Button>} />
 
       {plainCount > 0 && (
         <p className="flex items-start gap-2 text-sm" role="status">
@@ -54,11 +67,24 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
       <ol className="grid divide-y divide-line rounded-2xl border border-line bg-surface">
         {draft.pages.map((p) => {
           const blocks = draft.texts.filter((t) => t.pageId === p.id);
+          const open = placing === p.id;
+          const placed = blocks.filter((b) => b.box).length;
+          const off = blocks.some((b) => { if (!b.box) return false; const w = textPlacement(b.box, p, size, safeMm); return w.crossesFold || !!w.outsideSafe; });
+          const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
           return (
             <li key={p.id} className="grid gap-4 p-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
               <div className="flex items-start gap-3 sm:block">
                 <img src={previewUrl(p.url, 200)} alt="" className="size-20 rounded-lg bg-stage object-contain sm:size-24" />
-                <p className="text-sm font-medium tabular-nums sm:mt-1">Page {p.number}</p>
+                <div className="sm:mt-1">
+                  <p className="text-sm font-medium tabular-nums">Page {p.number}</p>
+                  <p className="text-xs tabular-nums text-mute">{onBook.length > 1 ? `book pp. ${onBook.join("–")}` : `book p. ${onBook[0]}`}</p>
+                  {blocks.length > 0 && (
+                    <p className={cn("mt-1 flex items-center gap-1 text-xs", off ? "text-warn" : placed === blocks.length ? "text-ok" : "text-mute")}>
+                      {off ? <AlertTriangle className="size-3.5" aria-hidden /> : placed === blocks.length ? <CheckCircle2 className="size-3.5" aria-hidden /> : null}
+                      {off ? "Needs moving" : `${placed} of ${blocks.length} placed`}
+                    </p>
+                  )}
+                </div>
               </div>
               <div className="grid gap-3">
                 <AnimatePresence initial={false}>
@@ -70,16 +96,32 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                     </motion.div>
                   ))}
                 </AnimatePresence>
-                <Button size="sm" variant="ghost" icon={Plus} className="justify-self-start" loading={actions.saveText.isPending && actions.saveText.variables?.pageId === p.id && !actions.saveText.variables?.id}
-                  onClick={() => actions.saveText.mutate({ pageId: p.id, style: blocks.length ? "Narration" : styles.includes("Narration") ? "Narration" : styles[0]!, text: "" }, { onError: fail })}>
-                  Add text to page {p.number}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="ghost" icon={Plus} loading={actions.saveText.isPending && actions.saveText.variables?.pageId === p.id && !actions.saveText.variables?.id}
+                    onClick={() => actions.saveText.mutate({ pageId: p.id, style: blocks.length ? "Narration" : styles.includes("Narration") ? "Narration" : styles[0]!, text: "" }, { onError: fail })}>
+                    Add text to page {p.number}
+                  </Button>
+                  {blocks.length > 0 && (
+                    <Button size="sm" variant={open ? "secondary" : "ghost"} icon={LayoutTemplate} aria-expanded={open} onClick={() => setPlacing(open ? null : p.id)}>
+                      {open ? "Done placing" : "Place on the page"}
+                    </Button>
+                  )}
+                </div>
               </div>
+              {open && (
+                <div className="min-w-0 sm:col-span-2">
+                  <PagePlacer page={p} blocks={blocks} slots={slots} rtl={rtl} size={size} safeMm={safeMm} book={printed.filter((x) => x.pageId === p.id)}
+                    onBox={(b, box) => actions.placeText.mutate({ textId: b.id, box }, { onError: fail })} />
+                </div>
+              )}
             </li>
           );
         })}
       </ol>
       <Button size="lg" icon={ArrowRight} onClick={() => void advance()} className="justify-self-center px-10">Continue</Button>
+      <AnimatePresence>
+        {book && <PageFlipper key="book" preview={flip.data} loading={flip.isPending} title={draft.story.name} slots={slots} onClose={() => setBook(false)} />}
+      </AnimatePresence>
     </div>
   );
 }

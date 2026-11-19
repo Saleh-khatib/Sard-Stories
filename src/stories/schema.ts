@@ -55,7 +55,9 @@ export const SnapshotSchema = z.object({
   /** Story text boxes, added with the wizard's text step. */
   texts: z.array(z.object({ id: z.string(), pageId: z.string(), style: z.string(), text: z.string(), textAr: z.string().nullable().default(null),
     /** Character names confirmed as plain words in this block, not the character. */
-    plainNames: z.array(z.string()).default([]) })).default([]),
+    plainNames: z.array(z.string()).default([]),
+    /** Where the text sits, in pixels of the page's picture. Null until placed. */
+    box: RectSchema.nullable().default(null) })).default([]),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 

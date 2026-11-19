@@ -168,6 +168,8 @@ export const storyTexts = sqliteTable("story_texts", {
   sortOrder: integer("sort_order").notNull().default(0),
   /** Character names the author confirmed are plain words here, not the character ("Designed by Dana Jarrah"). */
   plainNames: text("plain_names", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** Where the text sits, in pixels of the page's picture (a spread's box is on the whole spread). Null until placed. */
+  box: text("box", { mode: "json" }).$type<{ x: number; y: number; w: number; h: number }>(),
 });
 
 /** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */

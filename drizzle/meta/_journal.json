@@ -71,6 +71,13 @@
       "when": 1795128629902,
       "tag": "0009_silly_legion",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795129786828,
+      "tag": "0010_loud_the_enforcers",
+      "breakpoints": true
     }
   ]
 }

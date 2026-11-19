@@ -61,6 +61,10 @@
   --mask: #ff3b30;
   --mask-fill: rgb(255 59 48 / 0.25);
   --crop-box: #2563eb;
+  /* Story text boxes on a page: placed, selected, and too close to the trim or the fold. */
+  --text-box: #0d9488;
+  --text-box-on: #f59e0b;
+  --text-box-bad: #ff3b30;
   --tool-light: #ffffff;
   --tool-shadow: #000000;
 }
