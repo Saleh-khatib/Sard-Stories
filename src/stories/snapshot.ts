@@ -30,7 +30,7 @@ export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshol
       const hasZones = !!scene && zones.some((z) => z.sceneId === scene.id);
       // A detected page with no heads to swap needs no zones, the same as one the author marked.
       const noHeads = !!story.detectedAt && !heads.some((h) => h.pageId === p.id && !h.ignored);
-      return { id: p.id, number: p.number, image: pageAsset(p.number), width: p.width, height: p.height, noCharacters: p.noCharacters || (noHeads && !hasZones) };
+      return { id: p.id, number: p.number, image: pageAsset(p.number), width: p.width, height: p.height, noCharacters: p.noCharacters || (noHeads && !hasZones), layout: p.layout };
     }),
     characters: cast.map((c) => ({ id: c.id, parentId: c.parentId, role: c.role ?? null, name: c.name, tag: c.tag, ageYears: c.ageYears, notes: c.notes })),
     zones: [],

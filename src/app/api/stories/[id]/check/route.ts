@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 /** Can the story be published, and which pages are not mapped yet. */
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    return NextResponse.json(await publishCheck((await storyCtx()).db, (await params).id));
+    const ctx = await storyCtx();
+    return NextResponse.json(await publishCheck(ctx.db, (await params).id, ctx.settings.stories.shapeTolerance));
   } catch (e) {
     return storyError(e);
   }

@@ -107,7 +107,7 @@ export async function publish(ctx: Ctx, storyId: string, note?: string): Promise
   const s = await story(ctx.db, storyId);
   if (s.status === "archived") throw new ValidationError("Unarchive the story before publishing it", 409);
   if (s.draftVersion == null) throw new ValidationError(`Nothing new to publish: v${s.currentVersion} is live and unchanged`, 409);
-  const check = await publishCheck(ctx.db, storyId);
+  const check = await publishCheck(ctx.db, storyId, ctx.settings.stories.shapeTolerance);
   if (!check.ok) throw new PublishBlocked(check.problems);
 
   const n = s.draftVersion;
@@ -201,7 +201,7 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     const old = oldPages.find((x) => x.id === p.id);
     const imagePath = old?.imagePath ?? join(pagesDir, `p${String(p.number).padStart(3, "0")}.png`);
     await copyFile(source(p.image), imagePath);
-    const row = { storyId, number: p.number, imagePath, width: p.width, height: p.height, noCharacters: p.noCharacters };
+    const row = { storyId, number: p.number, imagePath, width: p.width, height: p.height, noCharacters: p.noCharacters, layout: p.layout };
     await db.insert(storyPages).values({ id: p.id, ...row }).onConflictDoUpdate({ target: storyPages.id, set: row });
   }
 

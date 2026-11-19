@@ -6,7 +6,8 @@ import dynamic from "next/dynamic";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tween } from "@/lib/motion";
 import { previewUrl } from "../scenes/data";
-import { IconButton, Kbd } from "../ui";
+import { bookPages } from "@/stories/book";
+import { IconButton, Kbd, cn } from "../ui";
 import type { Preview } from "./data";
 
 // The flip book touches the DOM on load, so it only runs in the browser.
@@ -14,10 +15,16 @@ const HTMLFlipBook = dynamic(() => import("react-pageflip"), { ssr: false });
 
 type FlipApi = { pageFlip: () => { flipNext: () => void; flipPrev: () => void } | undefined };
 
-const Page = forwardRef<HTMLDivElement, { src: string; n: number }>(function Page({ src, n }, ref) {
+/** One book page: a whole single picture, or one half of a spread (the picture drawn twice as wide and shifted). */
+const Page = forwardRef<HTMLDivElement, { src: string | null; n: number; half: "left" | "right" | null }>(function Page({ src, n, half }, ref) {
   return (
-    <div ref={ref} className="bg-white">
-      <img src={src} alt={`Page ${n}`} loading="lazy" decoding="async" draggable={false} className="size-full object-contain" />
+    <div ref={ref} className="overflow-hidden bg-white">
+      {src && (half ? (
+        <div className="relative size-full overflow-hidden">
+          <img src={src} alt={`Page ${n}, ${half} half of a spread`} loading="lazy" decoding="async" draggable={false}
+            className={cn("absolute top-0 h-full w-[200%] max-w-none object-cover", half === "right" ? "-left-full" : "left-0")} />
+        </div>
+      ) : <img src={src} alt={`Page ${n}`} loading="lazy" decoding="async" draggable={false} className="size-full object-contain" />)}
     </div>
   );
 });
@@ -28,10 +35,22 @@ export function PageFlipper({ preview, loading, title, onClose }: { preview: Pre
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState({ w: 1200, h: 800 });
   const rtl = preview?.readingDirection === "rtl";
-  // A right-to-left book is a left-to-right book read backwards: reverse the pages and open at the end.
-  const pages = useMemo(() => (preview ? (rtl ? [...preview.pages].reverse() : preview.pages) : []), [preview, rtl]);
+  // The book pages in reading order: spreads become two facing pages split at the fold. A right-to-left book
+  // gets a blank last page when needed so it opens on page 1, then it is a left-to-right book read backwards.
+  const pages = useMemo(() => {
+    if (!preview) return [];
+    const byId = new Map(preview.pages.map((p) => [p.id, p]));
+    const list = bookPages(preview.pages, rtl).map((b) => {
+      const pic = b.pageId ? byId.get(b.pageId) : undefined;
+      return { ...b, src: pic ? previewUrl(pic.url, b.half ? 2800 : 1400) : null };
+    });
+    if (rtl && list.length % 2) list.push({ number: list.length + 1, pageId: null, half: null, src: null });
+    return rtl ? list.reverse() : list;
+  }, [preview, rtl]);
+  // One book page's shape: the story's page size, else the first picture's (half of it for a spread).
   const first = preview?.pages[0];
-  const aspect = first ? first.width / first.height : 1;
+  const aspect = preview?.pageSize ? preview.pageSize.widthMm / preview.pageSize.heightMm
+    : first ? first.width / (first.layout === "spread" ? 2 : 1) / first.height : 1;
 
   useEffect(() => {
     const fit = () => setBox({ w: window.innerWidth, h: window.innerHeight });
@@ -88,7 +107,7 @@ export function PageFlipper({ preview, loading, title, onClose }: { preview: Pre
             showPageCorners disableFlipByClick={false} className="" style={{}}
             onFlip={(e: { data: number }) => setIndex(e.data)}
           >
-            {pages.map((p) => <Page key={p.number} n={p.number} src={previewUrl(p.url, 1400)} />)}
+            {pages.map((p) => <Page key={p.number} n={p.number} src={p.src} half={p.half} />)}
           </HTMLFlipBook>
         )}
         <IconButton icon={ChevronRight} label={rtl ? "Previous page" : "Next page"} shortcut="ArrowRight" onClick={rtl ? prev : next} className="!text-white hover:!bg-white/15" />

@@ -31,6 +31,8 @@ interface Props {
   onPoint: (p: { x: number; y: number }) => void;
   /** Draw the 10 by 10 grid (columns A-J, rows 1-10) used to describe where a zone is. */
   grid?: boolean;
+  /** Draw the fold down the middle: the picture is a spread across two book pages. */
+  fold?: boolean;
 }
 
 function useImage(url: string | null): HTMLImageElement | null {
@@ -46,7 +48,7 @@ function useImage(url: string | null): HTMLImageElement | null {
   return url ? img : null;
 }
 
-export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint, grid }: Props) {
+export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, brushSize, maskCanvas, maskVersion, others, cropBox, busy, onStroke, onRect, onPoint, grid, fold }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const maskNode = useRef<Konva.Image>(null);
@@ -227,6 +229,7 @@ export default function TagCanvas({ sceneUrl, previewUrl, width, height, tool, b
           </Layer>
         )}
         <Layer listening={false}>
+          {fold && <Line points={[width / 2, 0, width / 2, height]} stroke={ink.crop} strokeWidth={2 / view.scale} dash={[14 / view.scale, 8 / view.scale]} shadowColor={ink.shadow} shadowBlur={2} />}
           {cropBox && <Rect x={cropBox.left} y={cropBox.top} width={cropBox.width} height={cropBox.height} stroke={ink.crop} strokeWidth={2 / view.scale} dash={[10 / view.scale, 6 / view.scale]} />}
           {rectDraft && <Rect {...rectDraft} fill={ink.maskFill} stroke={ink.mask} strokeWidth={2 / view.scale} />}
           <Circle ref={cursorNode} visible={false} radius={brushSize / 2} stroke={tool === "eraser" ? ink.light : ink.mask} strokeWidth={2 / view.scale} shadowColor={ink.shadow} shadowBlur={2} />

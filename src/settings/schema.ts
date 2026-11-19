@@ -194,6 +194,8 @@ export const StoriesSchema = z.object({
   tags: z.array(z.string()).default(["Sport", "Adventure", "Family", "Holiday", "Bedtime"]),
   accentColors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).default(["#f97316", "#256f82", "#16a34a", "#db2777", "#2563eb"]),
   textStyles: z.array(z.string()).min(1).default(["Title", "Narration", "Dialogue", "Credit"]),
+  pageSizes: z.array(z.string().regex(/^\d+(\.\d+)?x\d+(\.\d+)?$/)).min(1).default(["300x270", "210x210"]),
+  shapeTolerance: z.number().min(0).max(0.5).default(0.03),
 });
 
 export const QueueSchema = z.object({

@@ -9,7 +9,7 @@ import { libKeys } from "../stories/data";
 import { notifyStoryChanged } from "../story-context";
 
 export type { DraftView };
-export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[] };
+export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[]; pageSizes: string[]; shapeTolerance: number };
 
 export const draftKey = (id: string | null) => ["story-draft", id] as const;
 
@@ -26,7 +26,10 @@ export function useWizardActions(id: string | null) {
   const qc = useQueryClient();
   const refresh = (storyId = id) => {
     void qc.invalidateQueries({ queryKey: draftKey(storyId) });
-    if (storyId) void qc.invalidateQueries({ queryKey: libKeys.check(storyId) });
+    if (storyId) {
+      void qc.invalidateQueries({ queryKey: libKeys.check(storyId) });
+      void qc.invalidateQueries({ queryKey: ["story-preview", storyId] });
+    }
     void qc.invalidateQueries({ queryKey: libKeys.all });
     void qc.invalidateQueries({ queryKey: libKeys.activity });
     notifyStoryChanged();
@@ -39,6 +42,10 @@ export function useWizardActions(id: string | null) {
     reorder: m((order: string[]) => api(`/api/stories/${id}/pages`, send("PATCH", { order }))),
     replacePage: m(({ pageId, file }: { pageId: string; file: File }) => { const fd = new FormData(); fd.set("image", file); return api<{ keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, { method: "PUT", body: fd }); }),
     deletePage: m((pageId: string) => api(`/api/stories/${id}/pages/${pageId}`, { method: "DELETE" })),
+    pageSize: m((size: { widthMm: number; heightMm: number }) => api(`/api/stories/${id}/book`, send("PUT", size))),
+    layout: m(({ pageId, layout }: { pageId: string; layout: "single" | "spread" }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { layout }))),
+    splitPage: m((pageId: string) => api<{ pages: string[] }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "split" }))),
+    cropPage: m((pageId: string) => api<{ width: number; height: number; keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "crop" }))),
     noCharacters: m(({ pageId, value }: { pageId: string; value: boolean }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { noCharacters: value }))),
     saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
     deleteText: m((textId: string) => api(`/api/stories/${id}/texts?textId=${encodeURIComponent(textId)}`, { method: "DELETE" })),

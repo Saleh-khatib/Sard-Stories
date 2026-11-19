@@ -6,6 +6,7 @@ import { StorySettingsSchema, type StorySettings } from "./snapshot";
 import { publishCheck } from "./validate";
 import { getVersion, orderCounts } from "./versions";
 import { listTexts } from "./content";
+import { storyPageSize, type Layout, type PageSize } from "./book";
 import { ValidationError } from "../server/scenes";
 
 /** The Library: every story with what the cards and rows show, plus the totals and what needs attention. */
@@ -84,8 +85,8 @@ export async function storyOrders(db: Db, storyId: string): Promise<StoryOrder[]
   return rows.map((o) => ({ id: o.id, name: o.name, status: o.status, storyVersion: o.storyVersion, createdAt: o.createdAt, child: kids.find((k) => k.orderId === o.id && k.slotKey === "hero")?.name ?? kids.find((k) => k.orderId === o.id)?.name ?? null, costUsd: o.actualCost }));
 }
 
-export type PreviewPage = { number: number; url: string; width: number; height: number };
-export type Preview = { name: string; version: number | null; readingDirection: "ltr" | "rtl"; pages: PreviewPage[] };
+export type PreviewPage = { id: string; number: number; url: string; width: number; height: number; layout: Layout };
+export type Preview = { name: string; version: number | null; readingDirection: "ltr" | "rtl"; pageSize: PageSize | null; pages: PreviewPage[] };
 
 /** The pages to flip through: a published version's frozen copies, or the working copy (version null). */
 export async function previewPages(db: Db, storyId: string, version?: number | null): Promise<Preview> {
@@ -93,15 +94,17 @@ export async function previewPages(db: Db, storyId: string, version?: number | n
   if (!s) throw new Error(`Story ${storyId} not found`);
   if (version != null) {
     const v = await getVersion(db, storyId, version);
-    return { name: v.snapshot.name, version, readingDirection: v.snapshot.settings.readingDirection, pages: v.snapshot.pages.map((p) => ({ number: p.number, url: urlOf(join(v.assetsDir, p.image)), width: p.width, height: p.height })) };
+    const set = v.snapshot.settings;
+    return { name: v.snapshot.name, version, readingDirection: set.readingDirection, pageSize: storyPageSize(set), pages: v.snapshot.pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(join(v.assetsDir, p.image)), width: p.width, height: p.height, layout: p.layout })) };
   }
   const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
-  return { name: s.name, version: null, readingDirection: StorySettingsSchema.parse(s.settings ?? {}).readingDirection, pages: pages.map((p) => ({ number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height })) };
+  const set = StorySettingsSchema.parse(s.settings ?? {});
+  return { name: s.name, version: null, readingDirection: set.readingDirection, pageSize: storyPageSize(set), pages: pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height, layout: p.layout })) };
 }
 
 export type DraftView = {
   story: { id: string; name: string; status: StoryStatus; currentVersion: number | null; draftVersion: number | null; draftStep: string | null; detected: boolean; settings: StorySettings; createdAt: string; updatedAt: string };
-  pages: { id: string; number: number; url: string; width: number; height: number; noCharacters: boolean }[];
+  pages: { id: string; number: number; url: string; width: number; height: number; noCharacters: boolean; layout: Layout }[];
   characters: { id: string; name: string; tag: string; role: "main" | "secondary" | null; ages: { id: string; name: string; ageYears: number | null }[] }[];
   texts: { id: string; pageId: string; style: string; text: string; textAr: string | null }[];
 };
@@ -115,7 +118,7 @@ export async function draftView(db: Db, storyId: string): Promise<DraftView> {
   const texts = await listTexts(db, storyId);
   return {
     story: { id: s.id, name: s.name, status: s.status, currentVersion: s.currentVersion, draftVersion: s.draftVersion, draftStep: s.draftStep, detected: !!s.detectedAt, settings: StorySettingsSchema.parse(s.settings ?? {}), createdAt: s.createdAt, updatedAt: s.updatedAt ?? s.createdAt },
-    pages: pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height, noCharacters: p.noCharacters })),
+    pages: pages.map((p) => ({ id: p.id, number: p.number, url: urlOf(p.imagePath), width: p.width, height: p.height, noCharacters: p.noCharacters, layout: p.layout })),
     characters: cast.filter((c) => !c.parentId).map((c) => ({ id: c.id, name: c.name, tag: c.tag, role: c.role ?? null, ages: cast.filter((a) => a.parentId === c.id).map((a) => ({ id: a.id, name: a.name, ageYears: a.ageYears })) })),
     texts: texts.map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr })),
   };

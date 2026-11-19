@@ -6,7 +6,7 @@ import { WizardSchema, type StepInput } from "./types";
  */
 const STEPS: StepInput[] = [
   { id: "name", type: "text", field: "name", label: "Name", title: "What is the story called?", subtitle: "Use the title on the cover. You can change it later.", placeholder: "For example Soccer Star" },
-  { id: "pages", type: "pages", label: "Pages", title: "Add the pages", subtitle: "Lossless PNG, one image per page. Drag to put them in reading order." },
+  { id: "pages", type: "pages", label: "Pages", title: "Add the pages", subtitle: "Lossless PNG, one image per page or per spread across two pages. Drag to put them in reading order." },
   { id: "art-style", type: "choice", field: "artStyle", label: "Art style", title: "What is the art style?", options: { from: "artStyles" }, autoAdvanceMs: 300 },
   { id: "age", type: "choice", field: "ageRange", label: "Age", title: "Who is it for?", subtitle: "The age of the child reading it.", options: { from: "ageRanges" }, autoAdvanceMs: 300 },
   { id: "language", type: "choice", field: "language", label: "Language", title: "Which language is it in?", options: { from: "languages" }, autoAdvanceMs: 300 },

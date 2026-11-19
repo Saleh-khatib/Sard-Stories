@@ -101,12 +101,12 @@ export function MappingStep({ step, draft, actions, advance, setError }: StepPro
               Page {current.number} is marked as having no one to swap, so it needs no zones.
             </EmptyState>
           ) : row?.sceneId ? (
-            <SceneEditor key={row.sceneId} storyId={storyId} sceneId={row.sceneId} msg={msg} setMsg={setMsg} grid zoneFields defaultTool="rect" onStep={move}
+            <SceneEditor key={row.sceneId} storyId={storyId} sceneId={row.sceneId} msg={msg} setMsg={setMsg} grid fold={current.layout === "spread"} zoneFields defaultTool="rect" onStep={move}
               canvasClassName="xl:h-[calc(100dvh-15rem)]"
               header={
                 <>
                   <IconButton icon={ChevronLeft} label="Previous page" shortcut="PageUp" onClick={() => move(-1)} />
-                  <h2 className="min-w-20 text-center text-lg tabular-nums">Page {current.number}</h2>
+                  <h2 className="min-w-20 text-center text-lg tabular-nums">Page {current.number}{current.layout === "spread" && <span className="ml-2 text-sm font-normal text-mute">spread · fold dashed</span>}</h2>
                   <IconButton icon={ChevronRight} label="Next page" shortcut="PageDown" onClick={() => move(1)} />
                   {mapping.get(current.id)?.reason && <span className="text-sm text-warn">{mapping.get(current.id)!.reason}</span>}
                   <span className="ml-auto"><Check label="No one to swap on this page" checked={false} onChange={() => actions.noCharacters.mutate({ pageId: current.id, value: true })} /></span>

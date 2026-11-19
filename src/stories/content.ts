@@ -1,12 +1,14 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import type { Db } from "../db/client";
-import { headDetections, instances, sceneRenders, scenes, storyPages, storyTexts } from "../db/schema";
+import { headDetections, instances, sceneRenders, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { STORAGE_ROOT } from "../orders/service";
 import { ValidationError, scenesRoot } from "../server/scenes";
+import { cropToShape, fitLayout, guessPageSize, parsePageSize, storyPageSize, type Layout, type PageSize } from "./book";
+import { StorySettingsSchema } from "./schema";
 import { touchDraft, type Ctx } from "./versions";
 
 /**
@@ -55,10 +57,33 @@ async function renumber(db: Db, storyId: string, order?: string[]) {
   for (const [i, id] of ids.entries()) await db.update(storyPages).set({ number: i + 1 }).where(eq(storyPages.id, id));
 }
 
-/** Add pages at the end, in the order given. Originals are stored byte for byte. */
+async function storySettings(db: Db, storyId: string) {
+  const [s] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
+  if (!s) throw new ValidationError("Story not found", 404);
+  return StorySettingsSchema.parse(s.settings ?? {});
+}
+
+/**
+ * The story's page size, choosing one from Settings by the pictures' shapes when none is set yet. Null when
+ * no listed size fits any picture: the author picks it.
+ */
+async function ensurePageSize(ctx: Ctx, storyId: string, images: { width: number; height: number }[]): Promise<PageSize | null> {
+  const set = await storySettings(ctx.db, storyId);
+  const have = storyPageSize(set);
+  if (have) return have;
+  const sizes = ctx.settings.stories.pageSizes.map(parsePageSize).filter((x): x is PageSize => !!x);
+  const guess = guessPageSize(images, sizes, ctx.settings.stories.shapeTolerance);
+  if (guess) await ctx.db.update(stories).set({ settings: { ...set, pageWidthMm: guess.widthMm, pageHeightMm: guess.heightMm } }).where(eq(stories.id, storyId));
+  return guess;
+}
+
+const layoutFor = (ctx: Ctx, size: PageSize | null, w: number, h: number): Layout => (size ? fitLayout(w, h, size, ctx.settings.stories.shapeTolerance).layout : "single");
+
+/** Add pages at the end, in the order given. Originals are stored byte for byte; each is detected as a single page or a spread. */
 export async function addPages(ctx: Ctx, storyId: string, files: { name: string; data: Buffer }[]) {
   if (!files.length) throw new ValidationError("Choose at least one page image", 400);
   const sizes = await Promise.all(files.map((f) => pngSize(f.data, f.name)));
+  const size = await ensurePageSize(ctx, storyId, [...(await pagesOf(ctx.db, storyId)), ...sizes]);
   const dir = pagesDir(ctx.root, storyId);
   await mkdir(dir, { recursive: true });
   let n = (await pagesOf(ctx.db, storyId)).length;
@@ -67,7 +92,7 @@ export async function addPages(ctx: Ctx, storyId: string, files: { name: string;
     const id = `${storyId}-p${rid()}`;
     const imagePath = join(dir, `${id.slice(storyId.length + 1)}.png`);
     await writeFile(imagePath, f.data);
-    const row = { id, storyId, number: ++n, imagePath, ...sizes[i]! };
+    const row = { id, storyId, number: ++n, imagePath, ...sizes[i]!, layout: layoutFor(ctx, size, sizes[i]!.width, sizes[i]!.height) };
     await ctx.db.insert(storyPages).values(row);
     added.push(row);
   }
@@ -97,9 +122,79 @@ export async function replacePage(ctx: Ctx, storyId: string, pageId: string, dat
   else for (const sc of await ctx.db.select().from(scenes).where(and(eq(scenes.storyPageId, pageId), isNull(scenes.storyVersionId)))) await writeFile(sc.originalPath, data);
   // Version folders hold their own copies, so writing over the working file never touches a published version.
   await writeFile(p.imagePath, data);
-  await ctx.db.update(storyPages).set(size).where(eq(storyPages.id, pageId));
+  // A new shape may be a different layout; the same size keeps the author's choice.
+  const layout = sameSize ? p.layout : layoutFor(ctx, storyPageSize(await storySettings(ctx.db, storyId)), size.width, size.height);
+  await ctx.db.update(storyPages).set({ ...size, layout }).where(eq(storyPages.id, pageId));
   await touchDraft(ctx.db, storyId, ctx.actor);
   return { keptZones: sameSize };
+}
+
+/** Set the book's page size. Every page's layout is detected again for the new shape. */
+export async function setPageSize(ctx: Ctx, storyId: string, size: PageSize) {
+  if (!(size.widthMm > 0 && size.heightMm > 0 && size.widthMm <= 2000 && size.heightMm <= 2000)) throw new ValidationError("The page size must be between 1 and 2000 mm each way", 400);
+  const set = await storySettings(ctx.db, storyId);
+  await ctx.db.update(stories).set({ settings: { ...set, pageWidthMm: size.widthMm, pageHeightMm: size.heightMm } }).where(eq(stories.id, storyId));
+  const pages = await pagesOf(ctx.db, storyId);
+  for (const p of pages) await ctx.db.update(storyPages).set({ layout: layoutFor(ctx, size, p.width, p.height) }).where(eq(storyPages.id, p.id));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/** The author's call on one page: a single page or a spread across two. */
+export async function setLayout(ctx: Ctx, storyId: string, pageId: string, layout: Layout) {
+  await page(ctx.db, storyId, pageId);
+  await ctx.db.update(storyPages).set({ layout }).where(eq(storyPages.id, pageId));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/**
+ * Cut a page into its left and right halves, as two single pages in reading order (right half first in a
+ * right-to-left story). For a sheet holding two separate pictures. The page keeps its text on the first half;
+ * its zones and detected heads are dropped, since they were drawn on the whole sheet.
+ */
+export async function splitPage(ctx: Ctx, storyId: string, pageId: string) {
+  const p = await page(ctx.db, storyId, pageId);
+  if (p.width < 2) throw new ValidationError("This page is too narrow to split", 400);
+  const rtl = (await storySettings(ctx.db, storyId)).readingDirection === "rtl";
+  const half = Math.floor(p.width / 2);
+  const left = { left: 0, top: 0, width: half, height: p.height }, right = { left: half, top: 0, width: p.width - half, height: p.height };
+  const [first, second] = rtl ? [right, left] : [left, right];
+  // Read into memory first: libvips caches by file name, and the file is written over below.
+  const src = await readFile(p.imagePath);
+  const cut = (r: typeof left) => sharp(src).extract(r).png({ compressionLevel: 9 }).toBuffer();
+  const [a, b] = await Promise.all([cut(first), cut(second)]);
+
+  await ctx.db.delete(headDetections).where(eq(headDetections.pageId, pageId));
+  await dropZones(ctx, pageId);
+  await writeFile(p.imagePath, a);
+  await ctx.db.update(storyPages).set({ width: first.width, height: p.height, layout: "single" }).where(eq(storyPages.id, pageId));
+  const id = `${storyId}-p${rid()}`;
+  const imagePath = join(pagesDir(ctx.root, storyId), `${id.slice(storyId.length + 1)}.png`);
+  await writeFile(imagePath, b);
+  const order = (await pagesOf(ctx.db, storyId)).map((x) => x.id);
+  order.splice(order.indexOf(pageId) + 1, 0, id);
+  await ctx.db.insert(storyPages).values({ id, storyId, number: order.length, imagePath, width: second.width, height: p.height, layout: "single", noCharacters: p.noCharacters });
+  await renumber(ctx.db, storyId, order);
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return { pages: [pageId, id] };
+}
+
+/**
+ * Trim a picture to the exact shape of its layout (centred, lossless), so print does not crop it unevenly. Zones
+ * and detected heads are dropped when the size changes, as with a new image.
+ */
+export async function cropPage(ctx: Ctx, storyId: string, pageId: string) {
+  const p = await page(ctx.db, storyId, pageId);
+  const size = storyPageSize(await storySettings(ctx.db, storyId));
+  if (!size) throw new ValidationError("Choose the book's page size first", 400);
+  const r = cropToShape(p.width, p.height, size, p.layout);
+  if (r.width === p.width && r.height === p.height) return { width: p.width, height: p.height, keptZones: true };
+  const data = await sharp(await readFile(p.imagePath)).extract(r).png({ compressionLevel: 9 }).toBuffer();
+  await ctx.db.delete(headDetections).where(eq(headDetections.pageId, pageId));
+  await dropZones(ctx, pageId);
+  await writeFile(p.imagePath, data);
+  await ctx.db.update(storyPages).set({ width: r.width, height: r.height }).where(eq(storyPages.id, pageId));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return { width: r.width, height: r.height, keptZones: false };
 }
 
 export async function deletePage(ctx: Ctx, storyId: string, pageId: string) {

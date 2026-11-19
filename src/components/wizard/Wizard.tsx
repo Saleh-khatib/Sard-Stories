@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronLeft, Loader2, X } from "lucide-react";
-import { motion } from "motion/react";
+import { BookOpen, ChevronLeft, Loader2, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { slide, tween } from "@/lib/motion";
@@ -16,6 +16,8 @@ import { ChoiceStep, NameStep, PreviewStep, ReviewStep } from "./steps";
 import { PagesStep } from "./PagesStep";
 import { TextsStep } from "./TextsStep";
 import { MappingStep } from "./MappingStep";
+import { PageFlipper } from "../stories/PageFlipper";
+import { usePreview } from "../stories/data";
 
 // Where the last step was, so the next one slides in from the right side and the bar grows from where it was.
 let lastIndex = -1;
@@ -32,6 +34,8 @@ export type StepProps = {
   /** Open another step (the review's Edit links). */
   go: (stepId: string) => void;
   setError: (msg: string | null) => void;
+  /** Open the page-turning preview of the book as it stands. */
+  openBook: () => void;
 };
 
 export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: string }) {
@@ -41,6 +45,9 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
   const actions = useWizardActions(storyId);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The book as it stands, from any step.
+  const [book, setBook] = useState(false);
+  const flip = usePreview(book && storyId ? storyId : "", "working");
 
   const settings = draft.data?.story.settings ?? StorySettingsSchema.parse({});
   const answers = useMemo(() => answersOf(draft.data?.story.name ?? "", settings), [draft.data, settings]);
@@ -77,7 +84,7 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
     go(nb.next.id);
   };
 
-  const props: StepProps = { step, draft: draft.data ?? null, answers, options: options.data, actions, advance, go, setError };
+  const props: StepProps = { step, draft: draft.data ?? null, answers, options: options.data, actions, advance, go, setError, openBook: () => setBook(true) };
   const loading = (storyId && !draft.data) || !options.data;
   const body: ReactNode = loading ? <p className="flex items-center justify-center gap-2 py-20 text-mute"><Loader2 className="size-5 animate-spin" aria-hidden />Loading…</p>
     : step.type === "text" ? <NameStep {...props} saving={saving} />
@@ -100,6 +107,11 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
           </div>
         </div>
         <div className="flex items-center justify-end gap-1">
+          {storyId && (
+            <Button variant="ghost" icon={BookOpen} disabled={!draft.data?.pages.length} onClick={() => setBook(true)} title="See the book as it will print">
+              <span className="max-sm:sr-only">Preview</span>
+            </Button>
+          )}
           {step.skippable && storyId && <Button variant="ghost" onClick={() => void skip()}>Skip</Button>}
           <IconButton icon={X} label="Save and leave the wizard" onClick={() => router.push(storyId ? `/stories/${storyId}` : "/stories")} />
         </div>
@@ -117,6 +129,9 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
           {body}
         </motion.div>
       </main>
+      <AnimatePresence>
+        {book && <PageFlipper key="book" preview={flip.data} loading={flip.isPending} title={draft.data?.story.name ?? "Story"} onClose={() => setBook(false)} />}
+      </AnimatePresence>
     </div>
   );
 }

@@ -44,6 +44,8 @@ type Props = {
   setMsg: (m: Msg) => void;
   /** Show the 10 by 10 grid (A-J, 1-10) over the page. */
   grid?: boolean;
+  /** The page is a spread: draw the fold, where the binding hides anything in it. */
+  fold?: boolean;
   /** Zones also record their character, an anchor note and the visible features (the Create Story wizard). */
   zoneFields?: boolean;
   defaultTool?: Tool;
@@ -57,7 +59,7 @@ type Props = {
 };
 
 /** One page's zones: the canvas with its tools, and the panel listing and editing the zones. */
-export function SceneEditor({ storyId, sceneId, msg, setMsg, grid, zoneFields, defaultTool = "ai", onStep, header, panelTop, canvasClassName }: Props) {
+export function SceneEditor({ storyId, sceneId, msg, setMsg, grid, fold, zoneFields, defaultTool = "ai", onStep, header, panelTop, canvasClassName }: Props) {
   const detail = useSceneDetail(sceneId);
   const d = detail.data?.scene.id === sceneId ? detail.data : undefined;
   const story = useStoryDetail(storyId);
@@ -243,7 +245,7 @@ export function SceneEditor({ storyId, sceneId, msg, setMsg, grid, zoneFields, d
             </div>
             <div className={cn("h-[62vh] min-h-[420px] xl:h-[calc(100dvh-17rem)]", canvasClassName)}>
               <TagCanvas
-                sceneUrl={d.scene.url ?? ""} grid={grid}
+                sceneUrl={d.scene.url ?? ""} grid={grid} fold={fold}
                 width={d.scene.width} height={d.scene.height} tool={tool} brushSize={brushSize}
                 maskCanvas={mask} maskVersion={maskVersion} others={otherMasks} cropBox={preview?.box ?? null} busy={busy}
                 onStroke={(pts, erase) => commit([...opsRef.current, { t: "stroke", erase, pts, size: brushSize }], false)}

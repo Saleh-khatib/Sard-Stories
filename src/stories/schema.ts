@@ -14,6 +14,9 @@ export const StorySettingsSchema = z.object({
   readingDirection: z.enum(["ltr", "rtl"]).default("ltr"),
   accentColor: z.string().default(""),
   tags: z.array(z.string()).default([]),
+  /** One book page, in millimetres. Null until chosen; a spread picture covers two pages side by side. */
+  pageWidthMm: z.number().positive().nullable().default(null),
+  pageHeightMm: z.number().positive().nullable().default(null),
 });
 export type StorySettings = z.infer<typeof StorySettingsSchema>;
 
@@ -30,6 +33,8 @@ export const SnapshotSchema = z.object({
     id: z.string(), number: z.number().int(), image: z.string(), width: z.number().int(), height: z.number().int(),
     /** Nothing to swap on this page (a text page): it needs no zones. */
     noCharacters: z.boolean(),
+    /** One book page, or a spread across two facing pages (split at the fold in the book). */
+    layout: z.enum(["single", "spread"]).default("single"),
   })),
   characters: z.array(z.object({
     id: z.string(), parentId: z.string().nullable(), role: z.enum(["main", "secondary"]).nullable(),

@@ -101,6 +101,8 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "stories.tags": { label: "Tags" },
   "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
   "stories.textStyles": { label: "Text styles", hint: "Fonts, sizes and colours for each style come with the print settings." },
+  "stories.pageSizes": { label: "Page sizes", hint: "One book page, width x height in millimetres, for example 300x270. A spread picture covers two pages." },
+  "stories.shapeTolerance": { label: "Page shape tolerance", hint: "How far a picture's shape may be from the page (or spread) shape before it needs cropping; 0.03 is 3%." },
 
   "prompts.characterSheet": { label: "Character sheet", section: "Character sheets" },
   "prompts.ageSheet": { label: "Age sheet", section: "Character sheets" },

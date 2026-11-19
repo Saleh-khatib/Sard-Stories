@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { storyCtx, storyError } from "@/server/story-http";
-import { deletePage, replacePage, setNoCharacters } from "@/stories/content";
+import { cropPage, deletePage, replacePage, setLayout, setNoCharacters, splitPage } from "@/stories/content";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,13 +19,32 @@ export async function PUT(req: Request, { params }: P) {
   }
 }
 
-/** { noCharacters: boolean }: the page has no one to swap. */
+/** { noCharacters?: boolean } (the page has no one to swap), { layout?: "single" | "spread" }. */
 export async function PATCH(req: Request, { params }: P) {
   try {
     const { id, pageId } = await params;
-    const body = (await req.json()) as { noCharacters?: boolean };
-    await setNoCharacters(await storyCtx(), id, pageId, !!body.noCharacters);
+    const body = (await req.json()) as { noCharacters?: boolean; layout?: string };
+    const ctx = await storyCtx();
+    if (body.layout !== undefined) {
+      if (body.layout !== "single" && body.layout !== "spread") return NextResponse.json({ error: "layout is single or spread" }, { status: 400 });
+      await setLayout(ctx, id, pageId, body.layout);
+    }
+    if (body.noCharacters !== undefined) await setNoCharacters(ctx, id, pageId, !!body.noCharacters);
     return NextResponse.json({ ok: true });
+  } catch (e) {
+    return storyError(e);
+  }
+}
+
+/** { action: "split" } cuts the page into two at the middle; { action: "crop" } trims it to the page shape. */
+export async function POST(req: Request, { params }: P) {
+  try {
+    const { id, pageId } = await params;
+    const { action } = (await req.json()) as { action?: string };
+    const ctx = await storyCtx();
+    if (action === "split") return NextResponse.json(await splitPage(ctx, id, pageId));
+    if (action === "crop") return NextResponse.json(await cropPage(ctx, id, pageId));
+    return NextResponse.json({ error: "action is split or crop" }, { status: 400 });
   } catch (e) {
     return storyError(e);
   }

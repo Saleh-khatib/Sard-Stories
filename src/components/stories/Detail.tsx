@@ -34,11 +34,13 @@ export function OverviewTab({ draft, check, versions, orders, onPreview, onPages
   const secondary = draft.characters.filter((c) => c.role !== "main");
   const cover = draft.pages[0];
   const ages = s.settings.ageMin == null && s.settings.ageMax == null ? null : `${s.settings.ageMin ?? "?"}–${s.settings.ageMax ?? "?"} years`;
+  const spreads = draft.pages.filter((p) => p.layout === "spread").length;
   const settings: [string, ReactNode][] = [
     ["Art style", s.settings.artStyle || null],
     ["For ages", ages],
     ["Language", s.settings.language ? `${s.settings.language}${s.settings.readingDirection === "rtl" ? " · reads right to left" : ""}` : null],
     ["Accent colour", s.settings.accentColor ? <span className="inline-flex items-center gap-2"><span className="size-4 rounded-full ring-1 ring-inset ring-ink/20" style={{ background: s.settings.accentColor }} aria-hidden /><span className="font-mono text-xs">{s.settings.accentColor}</span></span> : null],
+    ["Page size", s.settings.pageWidthMm && s.settings.pageHeightMm ? <span className="font-mono text-xs">{s.settings.pageWidthMm} × {s.settings.pageHeightMm} mm{spreads ? ` · ${plural(spreads, "spread")}` : ""}</span> : null],
     ["Tags", s.settings.tags.length ? <span className="flex flex-wrap gap-1">{s.settings.tags.map((t) => <Badge key={t}>{t}</Badge>)}</span> : null],
     ["Created", date(s.createdAt)],
     ["Last edited", date(s.updatedAt)],
@@ -176,7 +178,7 @@ export function PagesTab({ draft, check, editable }: { draft: DraftView; check: 
                   <img src={previewUrl(p.url, 320)} alt="" loading="lazy" decoding="async" className="aspect-square w-full object-contain" />
                 </span>
                 <span className="mt-2 flex items-center gap-2">
-                  <span className="text-sm font-medium tabular-nums">Page {p.number}</span>
+                  <span className="text-sm font-medium tabular-nums">Page {p.number}{p.layout === "spread" && <span className="ml-1.5 text-xs font-normal text-mute">spread</span>}</span>
                   <span className="ml-auto">
                     {st === "mapped" ? <StatusPill status="ok">Mapped</StatusPill> : st === "none" ? <Badge icon={Minus}>No one</Badge> : <StatusPill status="warn">To map</StatusPill>}
                   </span>

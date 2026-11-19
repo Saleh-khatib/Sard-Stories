@@ -191,6 +191,8 @@ export const storyPages = sqliteTable("story_pages", {
   height: integer("height").notNull(),
   /** The author says this page has no one to swap (a text page, a landscape), so it counts as mapped. */
   noCharacters: integer("no_characters", { mode: "boolean" }).notNull().default(false),
+  /** "single": one book page; "spread": one picture across two facing pages, split at the fold. */
+  layout: text("layout").$type<"single" | "spread">().notNull().default("single"),
 });
 
 export const castMembers = sqliteTable("cast_members", {

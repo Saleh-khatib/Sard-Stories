@@ -1,6 +1,9 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
+import { StoriesSchema } from "../settings/schema";
+import { brokenSpreads, fitLayout, shapeOf, storyPageSize, type Layout } from "./book";
+import { StorySettingsSchema } from "./schema";
 import { tokenProblems } from "./tokens";
 
 /**
@@ -11,10 +14,15 @@ import { tokenProblems } from "./tokens";
  */
 
 export type Problem = { code: "no-name" | "no-pages" | "no-main" | "unmapped" | "unlinked-zone" | "bad-token"; message: string; page?: number };
-export type PageMapping = { pageId: string; number: number; mapped: boolean; zones: number; reason: string | null };
+export type PageMapping = {
+  pageId: string; number: number; mapped: boolean; zones: number; reason: string | null;
+  layout: Layout;
+  /** False when the picture is off the page (or spread) shape by more than the tolerance; null with no page size yet. */
+  fitsPage: boolean | null;
+};
 export type PublishCheck = { ok: boolean; problems: Problem[]; warnings: string[]; pages: PageMapping[] };
 
-export async function publishCheck(db: Db, storyId: string): Promise<PublishCheck> {
+export async function publishCheck(db: Db, storyId: string, shapeTolerance = StoriesSchema.parse({}).shapeTolerance): Promise<PublishCheck> {
   const [story] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
   if (!story) throw new Error(`Story ${storyId} not found`);
   const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
@@ -25,6 +33,7 @@ export async function publishCheck(db: Db, storyId: string): Promise<PublishChec
 
   const problems: Problem[] = [];
   const warnings: string[] = [];
+  const size = storyPageSize(StorySettingsSchema.parse(story.settings ?? {}));
   if (!story.name.trim()) problems.push({ code: "no-name", message: "Give the story a name." });
   if (!pages.length) problems.push({ code: "no-pages", message: "Add the page images." });
   if (!cast.some((c) => !c.parentId && c.role === "main")) problems.push({ code: "no-main", message: "Choose the main character: the child each order is made for." });
@@ -49,8 +58,21 @@ export async function publishCheck(db: Db, storyId: string): Promise<PublishChec
       reason = "No zones yet: map the characters, or mark the page as having none";
     }
     if (reason) problems.push({ code: "unmapped", page: p.number, message: `Page ${p.number}: ${reason}.` });
-    return { pageId: p.id, number: p.number, mapped: !reason, zones: mine.length, reason };
+    const fitsPage = size ? Math.abs(p.width / p.height / shapeOf(size, p.layout) - 1) <= shapeTolerance : null;
+    return { pageId: p.id, number: p.number, mapped: !reason, zones: mine.length, reason, layout: p.layout, fitsPage };
   });
+
+  // The book: a page size, pictures in the page's shape, and spreads on facing pages.
+  if (pages.length && !size) warnings.push("Choose the book's page size, so spreads are split at the fold.");
+  if (size) {
+    for (const m of mapping) {
+      if (m.fitsPage !== false) continue;
+      const p = pages.find((x) => x.id === m.pageId)!;
+      const other = fitLayout(p.width, p.height, size, shapeTolerance);
+      warnings.push(`Page ${p.number} is not the shape of ${p.layout === "spread" ? "a spread" : "a page"}${other.fits && other.layout !== p.layout ? `; it looks like ${other.layout === "spread" ? "a spread" : "a single page"}` : ", so print would crop its edges; crop it to the page shape"}.`);
+    }
+    for (const b of brokenSpreads(pages)) warnings.push(`Page ${b.number} is a spread but falls on book pages ${b.bookPages[0]}–${b.bookPages[1]}, across a page turn. Add or remove a single page before it.`);
+  }
   // Story text: every token must name a character of this story.
   const texts = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
   const slotTags = cast.filter((c) => !c.parentId).map((c) => c.tag);

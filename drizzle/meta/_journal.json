@@ -57,6 +57,13 @@
       "when": 1795024392762,
       "tag": "0007_cuddly_the_anarchist",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795123677344,
+      "tag": "0008_swift_havok",
+      "breakpoints": true
     }
   ]
 }
