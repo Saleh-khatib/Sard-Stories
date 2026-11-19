@@ -203,6 +203,8 @@ export const StoriesSchema = z.object({
   pageSizes: z.array(z.string().regex(/^\d+(\.\d+)?x\d+(\.\d+)?$/)).min(1).default(["300x270", "210x210"]),
   shapeTolerance: z.number().min(0).max(0.5).default(0.03),
   gutterMm: z.number().min(0).default(15),
+  /** A name this long is used to test every page's text (the longest name an order is likely to give). */
+  longestName: z.string().min(1).default("Christopherson"),
 });
 
 export const QueueSchema = z.object({

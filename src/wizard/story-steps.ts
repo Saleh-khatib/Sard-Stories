@@ -13,7 +13,7 @@ const STEPS: StepInput[] = [
   { id: "accent", type: "choice", field: "accentColor", label: "Accent colour", title: "Pick an accent colour", subtitle: "Used for the story's card and covers in the Library.", options: { from: "accentColors" }, display: "swatches", autoAdvanceMs: 300, skippable: true },
   { id: "tags", type: "choice", field: "tags", label: "Tags", title: "Add some tags", subtitle: "They help find the story in the Library. Pick any.", options: { from: "tags" }, multiple: true, display: "chips", skippable: true },
   { id: "mapping", type: "workspace", workspace: "mapping", label: "Characters", layout: "fullscreen", title: "Map the characters", subtitle: "Mark where each character is on every page, so only those areas change." },
-  { id: "text", type: "texts", label: "Story text", title: "Write the story text", subtitle: "Add the words for each page. Tokens such as {hero} fill in each child's name.", skippable: true },
+  { id: "text", type: "texts", label: "Story text", title: "Write the story text", subtitle: "Add the words for each page. The characters' names and genders are variables, filled in for each child.", skippable: true },
   { id: "review", type: "review", label: "Check", title: "Check {name}", subtitle: "Everything in one place before publishing.", sections: [
     { label: "Name", stepId: "name" }, { label: "Pages", stepId: "pages" }, { label: "Settings", stepId: "art-style" },
     { label: "Characters", stepId: "mapping" }, { label: "Story text", stepId: "text" },

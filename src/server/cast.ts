@@ -1,15 +1,17 @@
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import type { Db } from "../db/client";
-import { castMembers, headDetections, stories, storyPages } from "../db/schema";
+import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { stageForAge, suggestCast } from "../pipeline/cast";
 import { embedHeads, findHeads, fitProjection } from "../pipeline/sidecar";
 import { STORAGE_ROOT } from "../orders/service";
 import type { MaskingSettings } from "../settings/schema";
+import { GENDERS, type Personalise } from "../stories/characters";
 import { appendEvent } from "../stories/events";
+import { renameSlot, usesSlot, type Gender } from "../stories/tokens";
 import { ValidationError } from "./scenes";
 
 export const storiesRoot = (root = STORAGE_ROOT) => join(root, "stories");
@@ -123,7 +125,8 @@ export async function addCast(db: Db, storyId: string, a: { name: string; tag?: 
   if (parent?.parentId) throw new ValidationError("Ages go under a character, not under another age", 400);
   if (a.ageYears != null && (!Number.isInteger(a.ageYears) || a.ageYears < 0 || a.ageYears > 120)) throw new ValidationError("Age must be a whole number of years", 400);
   const base = a.tag?.trim() || (parent ? `${parent.tag}${a.ageYears ?? existing.filter((c) => c.parentId === parent.id).length + 1}` : slug(name).replace(/-/g, ""));
-  const tag = base.replace(/[{}\s]/g, "").toLowerCase();
+  let tag = base.replace(/[{}\s]/g, "").toLowerCase();
+  if (!/^[a-z]/.test(tag)) { if (a.tag?.trim()) throw new ValidationError("A tag starts with a letter and has only letters, digits and _ (for example friend1)", 400); tag = `c${tag}`; }
   if (existing.some((c) => c.tag === tag)) throw new ValidationError(`The tag {${tag}} is already used`, 409);
   if (a.role && parent) throw new ValidationError("Roles are set on the character, not on one of its ages", 400);
   const row = { id: id("cast"), storyId, name, tag, sortOrder: existing.length, parentId: parent?.id ?? null, ageYears: a.ageYears ?? null, notes: a.notes?.trim() || null, role: a.role ?? null };
@@ -134,24 +137,92 @@ export async function addCast(db: Db, storyId: string, a: { name: string; tag?: 
   return row;
 }
 
-export async function updateCast(db: Db, castId: string, a: { name?: string; tag?: string; notes?: string | null; ageYears?: number | null; role?: Role }) {
+export type CastPatch = {
+  name?: string; tag?: string; notes?: string | null; ageYears?: number | null; role?: Role;
+  /** Persons only: the text's variables. */
+  gender?: Gender | null; allowedGenders?: Gender[]; nameMaxLength?: number | null; personalise?: Personalise | null;
+};
+
+export async function updateCast(db: Db, castId: string, a: CastPatch) {
   const [c] = await db.select().from(castMembers).where(eq(castMembers.id, castId)).limit(1);
   if (!c) throw new ValidationError("Character not found", 404);
   const name = a.name?.trim() || c.name;
   const tag = a.tag === undefined ? c.tag : a.tag.replace(/[{}\s]/g, "").toLowerCase();
   if (!tag) throw new ValidationError("The tag cannot be empty", 400);
+  if (!/^[a-z][a-z0-9_]*$/.test(tag)) throw new ValidationError("A tag starts with a letter and has only letters, digits and _ (for example friend1)", 400);
   const clash = (await db.select().from(castMembers).where(eq(castMembers.storyId, c.storyId))).some((o) => o.id !== castId && o.tag === tag);
   if (clash) throw new ValidationError(`The tag {${tag}} is already used`, 409);
   if (a.ageYears != null && (!Number.isInteger(a.ageYears) || a.ageYears < 0 || a.ageYears > 120)) throw new ValidationError("Age must be a whole number of years", 400);
   if (a.role && c.parentId) throw new ValidationError("Roles are set on the character, not on one of its ages", 400);
+  const textFields = a.gender !== undefined || a.allowedGenders !== undefined || a.nameMaxLength !== undefined || a.personalise !== undefined;
+  if (textFields && c.parentId) throw new ValidationError("Gender, name limit and personalising are set on the character, not on one of its ages", 400);
+  if (a.gender != null && !GENDERS.includes(a.gender)) throw new ValidationError("Gender is boy or girl", 400);
+  const allowed = a.allowedGenders === undefined ? c.allowedGenders : GENDERS.filter((g) => a.allowedGenders!.includes(g));
+  if (!allowed.length) throw new ValidationError("Orders must be able to pick at least one gender", 400);
+  if (a.nameMaxLength != null && (!Number.isInteger(a.nameMaxLength) || a.nameMaxLength < 1 || a.nameMaxLength > 60)) throw new ValidationError("The name limit is a whole number of letters, 1 to 60", 400);
+  if (a.personalise != null && !["required", "optional", "never"].includes(a.personalise)) throw new ValidationError("Personalise is required, optional or never", 400);
   const role = a.role === undefined ? c.role : a.role;
-  await db.update(castMembers).set({ name, tag, notes: a.notes === undefined ? c.notes : a.notes?.trim() || null, ageYears: a.ageYears === undefined ? c.ageYears : a.ageYears, role }).where(eq(castMembers.id, castId));
+  await db.transaction(async (tx) => {
+    await tx.update(castMembers).set({
+      name, tag, notes: a.notes === undefined ? c.notes : a.notes?.trim() || null, ageYears: a.ageYears === undefined ? c.ageYears : a.ageYears, role,
+      gender: a.gender === undefined ? c.gender : a.gender, allowedGenders: allowed,
+      nameMaxLength: a.nameMaxLength === undefined ? c.nameMaxLength : a.nameMaxLength,
+      personalise: a.personalise === undefined ? c.personalise : a.personalise,
+    }).where(eq(castMembers.id, castId));
+    // A person's tag is its token: move every token in the text and the art words with it, and the zones' slot.
+    if (tag !== c.tag && !c.parentId) await moveTokens(tx as unknown as Db, c.storyId, c.tag, tag);
+  });
   if (role === "main") await claimMain(db, c.storyId, castId);
 }
 
-/** Removing a character (and the ages under it) unassigns its heads; it never deletes detections. */
+/** The working copy's story pages' scenes (not the frozen copies a publish made). */
+async function workingScenes(db: Db, storyId: string) {
+  const pageIds = (await db.select({ id: storyPages.id }).from(storyPages).where(eq(storyPages.storyId, storyId))).map((p) => p.id);
+  return pageIds.length ? (await db.select({ id: scenes.id }).from(scenes).where(and(inArray(scenes.storyPageId, pageIds), isNull(scenes.storyVersionId)))).map((s) => s.id) : [];
+}
+
+async function moveTokens(db: Db, storyId: string, from: string, to: string) {
+  for (const t of await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId))) {
+    const text = renameSlot(t.text, from, to), textAr = t.textAr == null ? null : renameSlot(t.textAr, from, to);
+    if (text !== t.text || textAr !== t.textAr) await db.update(storyTexts).set({ text, textAr }).where(eq(storyTexts.id, t.id));
+  }
+  const sceneIds = await workingScenes(db, storyId);
+  if (!sceneIds.length) return;
+  for (const z of await db.select().from(instances).where(inArray(instances.sceneId, sceneIds))) {
+    const slotKey = z.slotKey === from ? to : z.slotKey;
+    const tpl = z.newWordsTemplate == null ? null : renameSlot(z.newWordsTemplate, from, to);
+    if (slotKey !== z.slotKey || tpl !== z.newWordsTemplate) await db.update(instances).set({ slotKey, newWordsTemplate: tpl }).where(eq(instances.id, z.id));
+  }
+}
+
+/** Where a character's tokens are still used: the pages of its text blocks and art words. */
+export async function tokenUses(db: Db, storyId: string, tag: string): Promise<number[]> {
+  const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId));
+  const no = new Map(pages.map((p) => [p.id, p.number]));
+  const out = new Set<number>();
+  for (const t of await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId))) if (usesSlot(t.text, tag) || usesSlot(t.textAr ?? "", tag)) out.add(no.get(t.pageId) ?? 0);
+  const sceneIds = await workingScenes(db, storyId);
+  if (sceneIds.length) {
+    const sc = await db.select().from(scenes).where(inArray(scenes.id, sceneIds));
+    for (const z of await db.select().from(instances).where(inArray(instances.sceneId, sceneIds))) {
+      if (z.newWordsTemplate && usesSlot(z.newWordsTemplate, tag)) out.add(no.get(sc.find((s) => s.id === z.sceneId)?.storyPageId ?? "") ?? 0);
+    }
+  }
+  return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * Removing a character (and the ages under it) unassigns its heads; it never deletes detections. A character the
+ * text still names cannot be removed: the tokens would no longer read.
+ */
 export async function removeCast(db: Db, castId: string) {
-  const ids = [castId, ...(await db.select().from(castMembers).where(eq(castMembers.parentId, castId))).map((c) => c.id)];
+  const [c] = await db.select().from(castMembers).where(eq(castMembers.id, castId)).limit(1);
+  if (!c) throw new ValidationError("Character not found", 404);
+  if (!c.parentId) {
+    const used = await tokenUses(db, c.storyId, c.tag);
+    if (used.length) throw new ValidationError(`${c.name} is still in the story text on ${used.length === 1 ? "page" : "pages"} ${used.join(", ")}. Take {${c.tag}} out of that text first.`, 409);
+  }
+  const ids = [castId, ...(await db.select().from(castMembers).where(eq(castMembers.parentId, castId))).map((x) => x.id)];
   await db.update(headDetections).set({ castId: null }).where(inArray(headDetections.castId, ids));
   await db.update(headDetections).set({ suggestedCastId: null, suggestedScore: null }).where(inArray(headDetections.suggestedCastId, ids));
   await db.delete(castMembers).where(inArray(castMembers.id, ids));

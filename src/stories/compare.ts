@@ -52,6 +52,13 @@ function storyChanges(a: Snapshot, b: Snapshot): string[] {
     if (o.name !== c.name) out.push(`${c.parentId ? "Age" : "Character"} renamed ${q(o.name)} → ${q(c.name)}`);
     if (o.tag !== c.tag) out.push(`${c.name}: tag {${o.tag}} → {${c.tag}}`);
     if ((o.role ?? "secondary") !== (c.role ?? "secondary") && !c.parentId) out.push(`${c.name}: ${o.role ?? "secondary"} → ${c.role ?? "secondary"} character`);
+    if (!c.parentId) {
+      if ((o.gender ?? "") !== (c.gender ?? "")) out.push(`${c.name}: drawn as ${o.gender ?? "not set"} → ${c.gender ?? "not set"}`);
+      const g = (x: string[]) => [...x].sort().join(" or ");
+      if (g(o.allowedGenders) !== g(c.allowedGenders)) out.push(`${c.name}: orders may pick ${g(o.allowedGenders)} → ${g(c.allowedGenders)}`);
+      if (o.nameMaxLength !== c.nameMaxLength) out.push(`${c.name}: name limit ${o.nameMaxLength ?? "none"} → ${c.nameMaxLength ?? "none"}`);
+      if ((o.personalise ?? "") !== (c.personalise ?? "")) out.push(`${c.name}: personalise ${o.personalise ?? "by role"} → ${c.personalise ?? "by role"}`);
+    }
     if (o.ageYears !== c.ageYears) out.push(`${who(c, cb)}: age ${o.ageYears ?? "not set"} → ${c.ageYears ?? "not set"}`);
   }
   return out;

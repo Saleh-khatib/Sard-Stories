@@ -39,6 +39,11 @@ export const SnapshotSchema = z.object({
   characters: z.array(z.object({
     id: z.string(), parentId: z.string().nullable(), role: z.enum(["main", "secondary"]).nullable(),
     name: z.string(), tag: z.string(), ageYears: z.number().int().nullable(), notes: z.string().nullable(),
+    /** Set on persons: the gender as drawn, the genders an order may pick, a name length limit, and whether orders personalise it. */
+    gender: z.enum(["boy", "girl"]).nullable().default(null),
+    allowedGenders: z.array(z.enum(["boy", "girl"])).min(1).default(["boy", "girl"]),
+    nameMaxLength: z.number().int().positive().nullable().default(null),
+    personalise: z.enum(["required", "optional", "never"]).nullable().default(null),
   })),
   zones: z.array(z.object({
     id: z.string(), pageId: z.string(), characterId: z.string().nullable(),
@@ -48,7 +53,9 @@ export const SnapshotSchema = z.object({
     originalWords: z.string().nullable(), newWordsTemplate: z.string().nullable(),
   })),
   /** Story text boxes, added with the wizard's text step. */
-  texts: z.array(z.object({ id: z.string(), pageId: z.string(), style: z.string(), text: z.string(), textAr: z.string().nullable().default(null) })).default([]),
+  texts: z.array(z.object({ id: z.string(), pageId: z.string(), style: z.string(), text: z.string(), textAr: z.string().nullable().default(null),
+    /** Character names confirmed as plain words in this block, not the character. */
+    plainNames: z.array(z.string()).default([]) })).default([]),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 

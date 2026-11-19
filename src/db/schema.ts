@@ -166,6 +166,8 @@ export const storyTexts = sqliteTable("story_texts", {
   /** The Arabic text, when the story is also sold in Arabic. */
   textAr: text("text_ar"),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Character names the author confirmed are plain words here, not the character ("Designed by Dana Jarrah"). */
+  plainNames: text("plain_names", { mode: "json" }).$type<string[]>().notNull().default([]),
 });
 
 /** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */
@@ -209,6 +211,14 @@ export const castMembers = sqliteTable("cast_members", {
   notes: text("notes"),
   /** The main character is the child being ordered for; secondary characters can be personalised too. Set on persons. */
   role: text("role").$type<"main" | "secondary">(),
+  /** The character's gender in the story as drawn: the text reads this way when the character is not personalised. Set on persons. */
+  gender: text("gender").$type<"boy" | "girl">(),
+  /** The genders an order may choose for this character. */
+  allowedGenders: text("allowed_genders", { mode: "json" }).$type<("boy" | "girl")[]>().notNull().default(["boy", "girl"]),
+  /** The longest name an order may give, when the name is drawn into the art (a jersey, a title). */
+  nameMaxLength: integer("name_max_length"),
+  /** Must an order personalise this character? Null: by role (main required, secondary optional). */
+  personalise: text("personalise").$type<"required" | "optional" | "never">(),
 });
 
 export const headDetections = sqliteTable("head_detections", {

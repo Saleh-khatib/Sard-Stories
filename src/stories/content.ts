@@ -224,13 +224,14 @@ export async function listTexts(db: Db, storyId: string): Promise<TextBlock[]> {
 }
 
 /** Add a text block, or change one (with its id). */
-export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null }): Promise<TextBlock> {
+export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[] }): Promise<TextBlock> {
   await page(ctx.db, storyId, t.pageId);
   if (!t.style.trim()) throw new ValidationError("Choose a text style", 400);
   const existing = t.id ? (await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, t.id), eq(storyTexts.storyId, storyId))).limit(1))[0] : undefined;
   if (t.id && !existing) throw new ValidationError("Text block not found", 404);
   const onPage = await ctx.db.select({ id: storyTexts.id }).from(storyTexts).where(eq(storyTexts.pageId, t.pageId));
-  const row = { storyId, pageId: t.pageId, style: t.style.trim(), text: t.text, textAr: t.textAr?.trim() ? t.textAr : null, sortOrder: existing?.sortOrder ?? onPage.length };
+  const row = { storyId, pageId: t.pageId, style: t.style.trim(), text: t.text, textAr: t.textAr?.trim() ? t.textAr : null, sortOrder: existing?.sortOrder ?? onPage.length,
+    plainNames: t.plainNames === undefined ? existing?.plainNames ?? [] : [...new Set(t.plainNames.map((n) => n.trim()).filter(Boolean))] };
   const id = existing?.id ?? `text-${rid()}`;
   await ctx.db.insert(storyTexts).values({ id, ...row }).onConflictDoUpdate({ target: storyTexts.id, set: row });
   await touchDraft(ctx.db, storyId, ctx.actor);

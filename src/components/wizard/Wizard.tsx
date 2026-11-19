@@ -98,7 +98,7 @@ export function Wizard({ storyId, stepId }: { storyId: string | null; stepId: st
 
   return (
     <div className="fixed inset-0 z-[45] flex flex-col bg-canvas">
-      <header className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] items-center gap-3 border-b border-line px-3 py-2 sm:px-5">
+      <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)] gap-3 border-b border-line px-3 py-2 sm:px-5">
         <div>{nb.prev && <Button variant="ghost" icon={ChevronLeft} onClick={() => go(nb.prev!.id)}>Back</Button>}</div>
         <div className="grid gap-1.5">
           <p className="text-center text-sm"><span className="font-medium tabular-nums">{prog.text}</span><span className="hidden text-mute sm:inline"> · {step.label}</span></p>

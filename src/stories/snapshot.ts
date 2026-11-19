@@ -32,11 +32,11 @@ export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshol
       const noHeads = !!story.detectedAt && !heads.some((h) => h.pageId === p.id && !h.ignored);
       return { id: p.id, number: p.number, image: pageAsset(p.number), width: p.width, height: p.height, noCharacters: p.noCharacters || (noHeads && !hasZones), layout: p.layout };
     }),
-    characters: cast.map((c) => ({ id: c.id, parentId: c.parentId, role: c.role ?? null, name: c.name, tag: c.tag, ageYears: c.ageYears, notes: c.notes })),
+    characters: cast.map((c) => ({ id: c.id, parentId: c.parentId, role: c.role ?? null, name: c.name, tag: c.tag, ageYears: c.ageYears, notes: c.notes, gender: c.gender ?? null, allowedGenders: c.allowedGenders, nameMaxLength: c.nameMaxLength, personalise: c.personalise ?? null })),
     zones: [],
     texts: texts
       .sort((a, b) => (pages.find((p) => p.id === a.pageId)?.number ?? 0) - (pages.find((p) => p.id === b.pageId)?.number ?? 0) || a.sortOrder - b.sortOrder)
-      .map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr })),
+      .map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames })),
   };
   for (const z of zones) {
     const scene = working.find((s) => s.id === z.sceneId)!;

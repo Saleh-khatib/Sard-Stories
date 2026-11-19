@@ -15,11 +15,11 @@ export async function GET(_req: Request, { params }: P) {
   }
 }
 
-/** Add or change a text block: { id?, pageId, style, text, textAr? }. */
+/** Add or change a text block: { id?, pageId, style, text, textAr?, plainNames? }. */
 export async function POST(req: Request, { params }: P) {
   try {
-    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null };
-    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr }) });
+    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null; plainNames?: string[] };
+    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr, plainNames: Array.isArray(body.plainNames) ? body.plainNames.map(String) : undefined }) });
   } catch (e) {
     return storyError(e);
   }

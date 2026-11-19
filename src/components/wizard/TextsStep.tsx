@@ -1,35 +1,55 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Plus, Trash2, Undo2, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
-import { renderTokens, tokenProblems, tokensFor, type Gender, type SlotValue } from "@/stories/tokens";
+import { textCharacter, type TextCharacter } from "@/stories/characters";
+import { findNames, genderedToken, renderTokens, tokenChoices, tokeniseHit, tokenProblems, type Gender, type NameHit, type SlotValue } from "@/stories/tokens";
 import { previewUrl } from "../scenes/data";
-import { Button, Field, IconButton, Kbd, Segmented, cn, fieldCls } from "../ui";
+import { Button, Field, IconButton, Kbd, cn, fieldCls } from "../ui";
 import type { DraftView } from "./data";
+import { CharactersCard, PreviewBar, slotsOf, usePreview } from "./TextCharacters";
 import type { StepProps } from "./Wizard";
 
 type Block = DraftView["texts"][number];
+type Saved = { id: string; pageId: string; style: string; text: string; textAr: string | null; plainNames?: string[] };
+type Rules = { tags: string[]; ages: Record<string, string>; allowed: Record<string, Gender[]> };
 
 /**
- * The words on each page. Tokens fill in each child: {hero} the name, {hero.he} the pronoun, {hero:boy|girl} any
- * gendered word. The preview shows the text as it reads for a boy or a girl. Every block saves when you leave it.
+ * The words on each page, with the story's characters as variables. Tokens fill in each child: {dana} the name,
+ * {dana.he} the pronoun, {dana:son|daughter} any gendered word. Names written as plain words are found and turned
+ * into tokens one by one. The preview reads the text with any names and genders. Every block saves when you leave it.
  */
 export function TextsStep({ draft, options, actions, advance, setError }: StepProps) {
-  const [gender, setGender] = useState<Gender>("boy");
+  const characters = useMemo(() => (draft?.characters ?? []).map(textCharacter), [draft?.characters]);
+  const { preview, setPreview, longest, setLongest } = usePreview(characters);
+  const [charErr, setCharErr] = useState<string | null>(null);
   if (!draft) return null;
-  const tags = draft.characters.map((c) => c.tag);
-  const slots: Record<string, SlotValue> = Object.fromEntries(draft.characters.map((c) => [c.tag, { name: c.name, gender }]));
+  const longestName = options?.longestName ?? "Christopherson";
+  const slots = slotsOf(characters, preview, longest ? longestName : null);
+  const rules: Rules = {
+    tags: characters.map((c) => c.tag),
+    ages: Object.fromEntries(draft.characters.flatMap((c) => c.ages.map((a) => [a.tag, c.tag]))),
+    allowed: Object.fromEntries(characters.map((c) => [c.tag, c.allowedGenders])),
+  };
   const styles = options?.textStyles ?? ["Narration"];
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
+  const plainCount = draft.texts.reduce((n, t) => n + findNames(t.text, characters, t.plainNames).length + findNames(t.textAr ?? "", characters, t.plainNames).length, 0);
 
   return (
     <div className="grid gap-6">
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        <Segmented id="text-preview" label="Preview as" value={gender} onChange={setGender} options={[{ value: "boy", label: "Preview as a boy" }, { value: "girl", label: "Preview as a girl" }]} />
-      </div>
-      {!tags.length && <p className="text-center text-sm text-mute">No characters yet, so there are no tokens to use. Add them in the Characters step.</p>}
+      <CharactersCard characters={characters} error={charErr}
+        onPatch={(castId, body) => { setCharErr(null); actions.character.mutate({ castId, body }, { onError: (e) => setCharErr(e instanceof Error ? e.message : String(e)) }); }} />
+
+      <PreviewBar characters={characters} preview={preview} setPreview={setPreview} longest={longest} setLongest={setLongest} longestName={longestName} />
+
+      {plainCount > 0 && (
+        <p className="flex items-start gap-2 text-sm" role="status">
+          <UserRound className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden />
+          <span>{plainCount === 1 ? "A character's name is written as plain words once." : `Character names are written as plain words ${plainCount} times.`} Each one is marked below: make it a token so it changes with each child, or leave it if it is someone else.</span>
+        </p>
+      )}
 
       <ol className="grid divide-y divide-line rounded-2xl border border-line bg-surface">
         {draft.pages.map((p) => {
@@ -44,7 +64,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                 <AnimatePresence initial={false}>
                   {blocks.map((b) => (
                     <motion.div key={b.id} layout="position" variants={listItem} initial="hidden" animate="show" exit="exit">
-                      <TextBlockEditor block={b} styles={styles} tags={tags} slots={slots}
+                      <TextBlockEditor block={b} styles={styles} characters={characters} rules={rules} slots={slots}
                         onSave={(t) => actions.saveText.mutate(t, { onError: fail })}
                         onDelete={() => actions.deleteText.mutate(b.id, { onError: fail })} />
                     </motion.div>
@@ -64,27 +84,49 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
   );
 }
 
-function TextBlockEditor({ block, styles, tags, slots, onSave, onDelete }: { block: Block; styles: string[]; tags: string[]; slots: Record<string, SlotValue>; onSave: (t: { id: string; pageId: string; style: string; text: string; textAr: string | null }) => void; onDelete: () => void }) {
+type Which = "text" | "textAr";
+
+function TextBlockEditor({ block, styles, characters, rules, slots, onSave, onDelete }: { block: Block; styles: string[]; characters: TextCharacter[]; rules: Rules; slots: Record<string, SlotValue>; onSave: (t: Saved) => void; onDelete: () => void }) {
   const [style, setStyle] = useState(block.style);
   const [text, setText] = useState(block.text);
   const [textAr, setTextAr] = useState(block.textAr ?? "");
   const [focused, setFocused] = useState(false);
   const [armed, setArmed] = useState(false);
+  const [arOpen, setArOpen] = useState(!!block.textAr);
   const area = useRef<HTMLTextAreaElement>(null);
+  const areaAr = useRef<HTMLTextAreaElement>(null);
+  // The field tokens go into: the one last typed in.
+  const target = useRef<Which>("text");
+  // A field keeps its cursor when it loses focus; one never clicked into takes tokens at its end.
+  const touched = useRef<Partial<Record<Which, true>>>({});
   useEffect(() => { setStyle(block.style); setText(block.text); setTextAr(block.textAr ?? ""); }, [block]);
-  const save = (patch: Partial<{ style: string; text: string; textAr: string }> = {}) => {
-    const next = { style, text, textAr, ...patch };
-    if (next.style === block.style && next.text === block.text && (next.textAr || null) === (block.textAr || null)) return;
-    onSave({ id: block.id, pageId: block.pageId, style: next.style, text: next.text, textAr: next.textAr || null });
+
+  const save = (patch: Partial<{ style: string; text: string; textAr: string; plainNames: string[] }> = {}) => {
+    const next = { style, text, textAr, plainNames: block.plainNames, ...patch };
+    const same = next.style === block.style && next.text === block.text && (next.textAr || null) === (block.textAr || null) && next.plainNames.join("|") === block.plainNames.join("|");
+    if (same) return;
+    onSave({ id: block.id, pageId: block.pageId, style: next.style, text: next.text, textAr: next.textAr || null, plainNames: next.plainNames });
   };
-  const problems = useMemo(() => [...tokenProblems(text, tags), ...tokenProblems(textAr, tags)], [text, textAr, tags]);
+  const problems = useMemo(() => [...tokenProblems(text, rules.tags, rules), ...tokenProblems(textAr, rules.tags, rules)], [text, textAr, rules]);
+  const hits = useMemo(() => ({ text: findNames(text, characters, block.plainNames), textAr: findNames(textAr, characters, block.plainNames) }), [text, textAr, characters, block.plainNames]);
+
   const insert = (token: string) => {
-    const el = area.current;
-    const at = el?.selectionStart ?? text.length, end = el?.selectionEnd ?? text.length;
-    const next = text.slice(0, at) + token + text.slice(end);
-    setText(next);
+    const which = target.current, el = which === "text" ? area.current : areaAr.current;
+    const value = which === "text" ? text : textAr;
+    const [at, end] = touched.current[which] && el ? [el.selectionStart, el.selectionEnd] : [value.length, value.length];
+    const next = value.slice(0, at) + token + value.slice(end);
+    (which === "text" ? setText : setTextAr)(next);
     requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
   };
+  const makeToken = (which: Which, h: NameHit) => {
+    const next = tokeniseHit(which === "text" ? text : textAr, h);
+    (which === "text" ? setText : setTextAr)(next);
+    save({ [which]: next });
+    refocus(which);
+  };
+  const leavePlain = (which: Which, name: string) => { save({ plainNames: [...block.plainNames, name] }); refocus(which); };
+  // The button just pressed goes away with the name it was for; keep the focus in this block, on its field.
+  const refocus = (which: Which) => requestAnimationFrame(() => (which === "text" ? area : areaAr).current?.focus());
 
   return (
     <div className="grid gap-2 rounded-xl border border-line bg-canvas p-3" onFocus={() => setFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) { setFocused(false); save(); } }}>
@@ -100,26 +142,80 @@ function TextBlockEditor({ block, styles, tags, slots, onSave, onDelete }: { blo
         ) : <IconButton icon={Trash2} label="Delete this text" onClick={() => setArmed(true)} className="hover:!text-bad" />}
       </div>
       <Field label="Text">
-        <textarea ref={area} value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(8, Math.max(2, Math.ceil(text.length / 80)))} placeholder="{hero} was a happy {hero:boy|girl} who loved football." className={cn(fieldCls, "h-auto resize-y py-2 font-normal")} />
+        <textarea ref={area} value={text} onFocus={() => { target.current = "text"; touched.current.text = true; }} onChange={(e) => setText(e.target.value)} rows={Math.min(8, Math.max(2, Math.ceil(text.length / 80)))} placeholder={characters[0] ? `{${characters[0].tag}} was a happy {${characters[0].tag}:boy|girl} who loved football.` : "Once upon a time…"} className={cn(fieldCls, "h-auto resize-y py-2 font-normal")} />
       </Field>
-      {focused && tags.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1" aria-label="Insert a token">
-          <span className="mr-1 text-xs text-mute">Insert:</span>
-          {tags.flatMap((t) => tokensFor(t)).map((tok) => (
-            <button key={tok} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(tok)} className="inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-2 font-mono text-xs hover:bg-soft pointer-coarse:min-h-11">{tok}</button>
-          ))}
-        </div>
-      )}
+      <NameHits hits={hits.text} text={text} onToken={(h) => makeToken("text", h)} onLeave={(n) => leavePlain("text", n)} />
+
+      {focused && characters.length > 0 && <TokenPicker characters={characters} onInsert={insert} />}
       {text.trim() && <p className="text-sm"><span className="text-xs font-medium text-mute">Reads: </span>{renderTokens(text, slots)}</p>}
-      <details className="text-sm" open={!!textAr}>
+
+      <details className="text-sm" open={arOpen} onToggle={(e) => setArOpen(e.currentTarget.open)}>
         <summary className="inline-flex min-h-11 cursor-pointer items-center text-xs font-medium text-mute md:pointer-fine:min-h-8">{textAr ? "Arabic version" : "Add an Arabic version"}</summary>
         <Field label="Arabic text" className="mt-1">
-          <textarea dir="rtl" lang="ar" value={textAr} onChange={(e) => setTextAr(e.target.value)} rows={2} className={cn(fieldCls, "h-auto w-full resize-y py-2 font-normal")} />
+          <textarea ref={areaAr} dir="rtl" lang="ar" value={textAr} onFocus={() => { target.current = "textAr"; touched.current.textAr = true; }} onChange={(e) => setTextAr(e.target.value)} rows={2} className={cn(fieldCls, "h-auto w-full resize-y py-2 font-normal")} />
         </Field>
+        <NameHits hits={hits.textAr} text={textAr} rtl onToken={(h) => makeToken("textAr", h)} onLeave={(n) => leavePlain("textAr", n)} />
         {textAr.trim() && <p dir="rtl" lang="ar" className="mt-1">{renderTokens(textAr, slots)}</p>}
       </details>
+
+      {block.plainNames.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-2 text-xs text-mute">
+          Left as plain words here: {block.plainNames.join(", ")}
+          <button type="button" className="inline-flex min-h-9 items-center gap-1 font-medium text-ink underline-offset-2 hover:underline pointer-coarse:min-h-11" onClick={() => save({ plainNames: [] })}><Undo2 className="size-3.5" aria-hidden />Check them again</button>
+        </p>
+      )}
       {problems.map((p, i) => <p key={i} className="flex items-center gap-1.5 text-sm text-bad"><AlertTriangle className="size-4 shrink-0" aria-hidden />{p.message}</p>)}
-      {focused && <p className="text-xs text-mute">Saves when you leave this block. <Kbd>{"{hero}'s"}</Kbd> works for the possessive.</p>}
+      {focused && <p className="text-xs text-mute">Saves when you leave this block. <Kbd>{`{${characters[0]?.tag ?? "hero"}}'s`}</Kbd> works for the possessive.</p>}
+    </div>
+  );
+}
+
+/** Each plain-words name with a little of the text around it, to decide: the character, or someone else. */
+function NameHits({ hits, text, rtl, onToken, onLeave }: { hits: NameHit[]; text: string; rtl?: boolean; onToken: (h: NameHit) => void; onLeave: (name: string) => void }) {
+  if (!hits.length) return null;
+  // One at a time: the positions after the first change once it becomes a token.
+  const h = hits[0]!;
+  const before = text.slice(Math.max(0, h.start - 30), h.start), after = text.slice(h.end, h.end + 30);
+  return (
+    <div className="grid gap-2 rounded-lg border-l-2 border-warn bg-warn/5 py-2 pl-3 pr-2 text-sm" role="group" aria-label={`${h.word} written as plain words`}>
+      <p dir={rtl ? "rtl" : undefined}>
+        <span className="text-mute">{h.start > 30 ? "…" : ""}{before}</span><mark className="rounded bg-warn/25 px-0.5 font-medium text-ink">{h.word}</mark><span className="text-mute">{after}{h.end + 30 < text.length ? "…" : ""}</span>
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={() => onToken(h)}>Make it <code className="font-mono">{h.token}</code></Button>
+        <Button size="sm" variant="ghost" onClick={() => onLeave(h.name)}>Someone else, leave it</Button>
+        {hits.length > 1 && <span className="text-xs text-mute">{hits.length - 1} more in this text</span>}
+      </div>
+    </div>
+  );
+}
+
+/** The tokens, grouped by character and named by what they read as. A gendered word is written in two small fields. */
+function TokenPicker({ characters, onInsert }: { characters: TextCharacter[]; onInsert: (token: string) => void }) {
+  const [word, setWord] = useState<string | null>(null);
+  const [boy, setBoy] = useState("");
+  const [girl, setGirl] = useState("");
+  const chip = "inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-2 text-xs hover:bg-soft pointer-coarse:min-h-11";
+  return (
+    <div className="grid gap-2" aria-label="Insert a token" role="group">
+      {characters.map((c) => (
+        <div key={c.id} className="grid gap-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="mr-1 w-20 truncate text-xs font-medium" title={c.name}>{c.name}</span>
+            {tokenChoices(c.tag).map((t) => (
+              <button key={t.token} type="button" title={t.token} onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(t.token)} className={chip}>{t.label}</button>
+            ))}
+            <button type="button" aria-expanded={word === c.id} onMouseDown={(e) => e.preventDefault()} onClick={() => { setWord(word === c.id ? null : c.id); setBoy(""); setGirl(""); }} className={cn(chip, "border-dashed")}>Boy | girl word</button>
+          </div>
+          {word === c.id && (
+            <div className="flex flex-wrap items-end gap-2 pl-0 sm:pl-[5.25rem]">
+              {c.allowedGenders.includes("boy") && <Field label={`For a boy`}><input autoFocus value={boy} onChange={(e) => setBoy(e.target.value)} placeholder="son" className={cn(fieldCls, "w-32 font-normal")} /></Field>}
+              {c.allowedGenders.includes("girl") && <Field label={`For a girl`}><input autoFocus={!c.allowedGenders.includes("boy")} value={girl} onChange={(e) => setGirl(e.target.value)} placeholder="daughter" className={cn(fieldCls, "w-32 font-normal")} /></Field>}
+              <Button size="sm" variant="secondary" disabled={!boy.trim() && !girl.trim()} onClick={() => { onInsert(genderedToken(c.tag, boy.trim(), girl.trim())); setWord(null); }}>Insert</Button>
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

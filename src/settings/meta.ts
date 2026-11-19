@@ -104,6 +104,7 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
   "stories.textStyles": { label: "Text styles", hint: "Fonts, sizes and colours for each style come with the print settings." },
   "stories.pageSizes": { label: "Page sizes", hint: "One book page, width x height in millimetres, for example 300x270. A spread picture covers two pages." },
+  "stories.longestName": { label: "Longest-name test", hint: "The story text preview can fill every name with this one, to see how the longest likely name reads. Its length is what counts." },
   "stories.gutterMm": { label: "Gutter", unit: "mm", hint: "The band centred on the fold of a spread that the binding hides. A face in it is flagged before publishing. Confirm with the printer." },
   "stories.shapeTolerance": { label: "Page shape tolerance", hint: "How far a picture's shape may be from the page (or spread) shape before it needs cropping; 0.03 is 3%." },
 

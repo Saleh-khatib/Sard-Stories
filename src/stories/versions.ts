@@ -215,7 +215,7 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     await db.delete(castMembers).where(inArray(castMembers.id, gone));
   }
   for (const [i, c] of snap.characters.entries()) {
-    const row = { storyId, name: c.name, tag: c.tag, parentId: c.parentId, ageYears: c.ageYears, notes: c.notes, role: c.role, sortOrder: i };
+    const row = { storyId, name: c.name, tag: c.tag, parentId: c.parentId, ageYears: c.ageYears, notes: c.notes, role: c.role, gender: c.gender, allowedGenders: c.allowedGenders, nameMaxLength: c.nameMaxLength, personalise: c.personalise, sortOrder: i };
     await db.insert(castMembers).values({ id: c.id, ...row }).onConflictDoUpdate({ target: castMembers.id, set: row });
   }
 
@@ -239,7 +239,7 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     }
   }
   for (const [i, t] of snap.texts.entries()) {
-    await db.insert(storyTexts).values({ id: t.id, storyId, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, sortOrder: i });
+    await db.insert(storyTexts).values({ id: t.id, storyId, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames, sortOrder: i });
   }
   await db.update(stories).set({ name: snap.name, settings: snap.settings, updatedAt: now() }).where(eq(stories.id, storyId));
 }

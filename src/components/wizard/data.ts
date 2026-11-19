@@ -9,7 +9,10 @@ import { libKeys } from "../stories/data";
 import { notifyStoryChanged } from "../story-context";
 
 export type { DraftView };
-export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[]; pageSizes: string[]; shapeTolerance: number };
+export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[]; pageSizes: string[]; shapeTolerance: number; longestName: string };
+
+/** What the Story text step can change on a character: its tag and its variables. */
+export type CharacterPatch = Partial<{ tag: string; gender: "boy" | "girl" | null; allowedGenders: ("boy" | "girl")[]; nameMaxLength: number | null; personalise: "required" | "optional" | "never" | null }>;
 
 export const draftKey = (id: string | null) => ["story-draft", id] as const;
 
@@ -47,7 +50,8 @@ export function useWizardActions(id: string | null) {
     splitPage: m((pageId: string) => api<{ pages: string[] }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "split" }))),
     cropPage: m((pageId: string) => api<{ width: number; height: number; keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "crop" }))),
     noCharacters: m(({ pageId, value }: { pageId: string; value: boolean }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { noCharacters: value }))),
-    saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
+    character: m(({ castId, body }: { castId: string; body: CharacterPatch }) => api(`/api/stories/${id}/cast/${castId}`, send("PATCH", body))),
+    saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[] }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
     deleteText: m((textId: string) => api(`/api/stories/${id}/texts?textId=${encodeURIComponent(textId)}`, { method: "DELETE" })),
     publish: m((note: string) => api<{ version: number }>(`/api/stories/${id}/publish`, send("POST", { note: note.trim() || undefined }))),
     refresh,

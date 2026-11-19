@@ -4,7 +4,8 @@ import { castMembers, headDetections, instances, scenes, stories, storyPages, st
 import { StoriesSchema } from "../settings/schema";
 import { brokenSpreads, fitLayout, shapeOf, storyPageSize, type Layout } from "./book";
 import { StorySettingsSchema } from "./schema";
-import { tokenProblems } from "./tokens";
+import { personaliseOf } from "./characters";
+import { findNames, tokenProblems } from "./tokens";
 
 /**
  * Can this story be published? Every page must be mapped, and the story needs a main character.
@@ -81,13 +82,42 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
     }
     for (const b of brokenSpreads(pages)) warnings.push(`Page ${b.number} is a spread but falls on book pages ${b.bookPages[0]}–${b.bookPages[1]}, across a page turn. Add or remove a single page before it.`);
   }
-  // Story text: every token must name a character of this story.
+  // Story text and art words: every token must name a character of this story (an age points back to its
+  // character), and a gendered word needs the form for each gender orders may pick.
   const texts = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
-  const slotTags = cast.filter((c) => !c.parentId).map((c) => c.tag);
+  const people = cast.filter((c) => !c.parentId);
+  const slotTags = people.map((c) => c.tag);
+  const rules = {
+    ages: Object.fromEntries(cast.filter((c) => c.parentId).map((a) => [a.tag, people.find((p) => p.id === a.parentId)?.tag ?? a.tag])),
+    allowed: Object.fromEntries(people.map((c) => [c.tag, c.allowedGenders])),
+  };
+  const numberOf = (pageId: string | null | undefined) => pages.find((p) => p.id === pageId)?.number;
   for (const t of texts) {
-    const n = pages.find((p) => p.id === t.pageId)?.number;
-    for (const pr of [...tokenProblems(t.text, slotTags), ...tokenProblems(t.textAr ?? "", slotTags)]) problems.push({ code: "bad-token", page: n, message: `Page ${n} text: ${pr.message}.` });
+    const n = numberOf(t.pageId);
+    for (const pr of [...tokenProblems(t.text, slotTags, rules), ...tokenProblems(t.textAr ?? "", slotTags, rules)]) problems.push({ code: "bad-token", page: n, message: `Page ${n} text: ${pr.message}.` });
+  }
+  for (const z of zones) {
+    if (!z.newWordsTemplate) continue;
+    const n = numberOf(working.find((s) => s.id === z.sceneId)?.storyPageId);
+    for (const pr of tokenProblems(z.newWordsTemplate, slotTags, rules)) problems.push({ code: "bad-token", page: n, message: `Page ${n} art words: ${pr.message}.` });
   }
   if (pages.length && !texts.length) warnings.push("The story has no text yet.");
+
+  // A character's name left as plain words would not change with the child, unless the author said it is someone else.
+  const plain = new Map<string, Set<number>>();
+  for (const t of texts) {
+    for (const h of [...findNames(t.text, people, t.plainNames), ...findNames(t.textAr ?? "", people, t.plainNames)]) {
+      const key = `${h.name}\u0000${h.tag}`;
+      if (!plain.has(key)) plain.set(key, new Set());
+      plain.get(key)!.add(numberOf(t.pageId) ?? 0);
+    }
+  }
+  for (const [key, on] of plain) {
+    const [name, tag] = key.split("\u0000");
+    const list = [...on].sort((x, y) => x - y);
+    warnings.push(`${name} is written as plain words on ${list.length === 1 ? "page" : "pages"} ${list.join(", ")}, so it will not change with the child. Make it {${tag}}, or mark it as someone else.`);
+  }
+  // How the text reads when an order leaves a character as drawn.
+  for (const c of people) if (!c.gender && personaliseOf(c.role ?? null, c.personalise) !== "required") warnings.push(`${c.name}: say whether the character is drawn as a boy or a girl, so the text reads right when an order keeps them as drawn.`);
   return { ok: problems.length === 0, problems, warnings, pages: mapping };
 }
