@@ -42,7 +42,9 @@ def health():
 
 @app.post("/heads")
 async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms_iou: float = Form(0.5),
-                min_width_pct: float = Form(3.0), with_masks: bool = Form(True)):
+                min_width_pct: float = Form(3.0), with_masks: bool = Form(True), face_point_y: float = Form(0.0)):
+    """Heads with a SAM mask each. face_point_y > 0 adds a positive point at the box's centre column, that far down the
+    box (0.6 = a little below the middle, where the face is), so SAM keeps the face and not only a hat or hair."""
     img = Image.open(io.BytesIO(await image.read())).convert("RGB")
     W, H = img.size
     with torch.no_grad():
@@ -60,7 +62,11 @@ async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms
     masks = []
     if with_masks and len(boxes):
         with torch.no_grad():
-            sin = sam_proc(images=img, input_boxes=[boxes.tolist()], return_tensors="pt").to(DEV)
+            if face_point_y > 0:
+                pts = [[[[float((b[0] + b[2]) / 2), float(b[1] + face_point_y * (b[3] - b[1]))]] for b in boxes]]
+                sin = sam_proc(images=img, input_boxes=[boxes.tolist()], input_points=pts, input_labels=[[[1] for _ in boxes]], return_tensors="pt").to(DEV)
+            else:
+                sin = sam_proc(images=img, input_boxes=[boxes.tolist()], return_tensors="pt").to(DEV)
             sout = sam(**sin, multimask_output=False)
             m = sam_proc.post_process_masks(sout.pred_masks.cpu(), sin["original_sizes"])[0]
         masks = [(x[0] > 0).numpy() for x in m]
@@ -71,11 +77,14 @@ async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms
 
 
 @app.post("/embed")
-async def embed(image: UploadFile = File(...), boxes: str = Form(...), pad_pct: float = Form(0.0), masks: str = Form("")):
-    """One identity embedding per head box: tight square white-padded crop, background whited out when masks are given
-    (JSON list of base64 PNGs, same size as the page), DINOv2 CLS + mean patch features."""
+async def embed(image: UploadFile = File(...), boxes: str = Form(...), pad_pct: float = Form(0.0), masks: str = Form(""),
+                mask: list[UploadFile] | None = File(None)):
+    """One identity embedding per head box: tight square white-padded crop, background whited out when masks are given,
+    DINOv2 CLS + mean patch features. Masks are PNGs the size of the page, one per box in order: as `mask` file parts
+    (preferred; form text fields are capped at 1 MB, which a few full-size masks of a 4K page exceed) or as `masks`,
+    a JSON list of base64 PNGs."""
     img = Image.open(io.BytesIO(await image.read())).convert("RGB")
-    mlist = json.loads(masks) if masks else []
+    mlist = [base64.b64encode(await f.read()).decode() for f in mask] if mask else (json.loads(masks) if masks else [])
     crops = []
     for k, b in enumerate(json.loads(boxes)):
         src = img

@@ -19,6 +19,7 @@ export async function findHeads(settings: MaskingSettings, png: Buffer, fetchImp
   form.set("score_min", String(settings.headScoreMin));
   form.set("nms_iou", String(settings.headNmsIou));
   form.set("min_width_pct", String(settings.headMinWidthPct));
+  form.set("face_point_y", String(settings.headFacePointY));
   const res = await fetchImpl(`${settings.sidecarUrl}/heads`, { method: "POST", body: form });
   if (!res.ok) throw new Error(`Sidecar /heads failed: ${res.status}`);
   const raw = (await res.json()) as Raw;
@@ -46,12 +47,13 @@ export async function embedHeads(settings: MaskingSettings, png: Buffer, boxes: 
   form.set("image", new Blob([new Uint8Array(png)], { type: "image/png" }), "page.png");
   form.set("boxes", JSON.stringify(boxes));
   if (masks) {
-    const enc = await Promise.all(masks.map(async (m) => {
+    // One file part per mask, in box order. (A single text field of base64 masks hits the sidecar's 1 MB field cap on 4K pages.)
+    const pngs = await Promise.all(masks.map((m) => {
       const raw = Buffer.alloc(m.data.length);
       for (let k = 0; k < raw.length; k++) if (m.data[k]) raw[k] = 255;
-      return (await sharp(raw, { raw: { width: m.width, height: m.height, channels: 1 } }).png({ compressionLevel: 1 }).toBuffer()).toString("base64");
+      return sharp(raw, { raw: { width: m.width, height: m.height, channels: 1 } }).png({ compressionLevel: 1 }).toBuffer();
     }));
-    form.set("masks", JSON.stringify(enc));
+    for (const [i, png] of pngs.entries()) form.append("mask", new Blob([new Uint8Array(png)], { type: "image/png" }), `mask-${i}.png`);
   }
   const res = await fetchImpl(`${settings.sidecarUrl}/embed`, { method: "POST", body: form });
   if (!res.ok) throw new Error(`Sidecar /embed failed: ${res.status}`);

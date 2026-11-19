@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await storyCtx();
-    return NextResponse.json(await publishCheck(ctx.db, (await params).id, ctx.settings.stories.shapeTolerance));
+    return NextResponse.json(await publishCheck(ctx.db, (await params).id, ctx.settings.stories));
   } catch (e) {
     return storyError(e);
   }

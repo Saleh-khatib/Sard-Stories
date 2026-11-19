@@ -75,6 +75,7 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "masking.headNmsIou": { label: "Overlap to merge detections", hint: "0 to 1.", section: "Head detection" },
   "masking.headMinWidthPct": { label: "Smallest head", unit: "% of page width", section: "Head detection" },
   "masking.headGrowPct": { label: "Grow head masks by", unit: "% of head height", hint: "So no hair is left outside the mask.", section: "Head detection" },
+  "masking.headFacePointY": { label: "Face point", hint: "How far down each head box SAM is told the face is: 0.65 is a little below the middle. 0 uses the box alone, which can mask only a hat or the hair.", section: "Head detection" },
   "masking.castMatchMin": { label: "Lowest similarity to suggest", hint: "-1 to 1. Below it a head stays for you to tag.", section: "Cast matching" },
   "masking.castMatchMargin": { label: "Lead over the next character", hint: "0 to 1. A match must beat the runner-up by this much.", section: "Cast matching" },
   "masking.castLargestBoost": { label: "Boost for the largest head", hint: "The hero is often the largest head on a page.", section: "Cast matching" },
@@ -102,6 +103,7 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
   "stories.textStyles": { label: "Text styles", hint: "Fonts, sizes and colours for each style come with the print settings." },
   "stories.pageSizes": { label: "Page sizes", hint: "One book page, width x height in millimetres, for example 300x270. A spread picture covers two pages." },
+  "stories.gutterMm": { label: "Gutter", unit: "mm", hint: "The band centred on the fold of a spread that the binding hides. A face in it is flagged before publishing. Confirm with the printer." },
   "stories.shapeTolerance": { label: "Page shape tolerance", hint: "How far a picture's shape may be from the page (or spread) shape before it needs cropping; 0.03 is 3%." },
 
   "prompts.characterSheet": { label: "Character sheet", section: "Character sheets" },

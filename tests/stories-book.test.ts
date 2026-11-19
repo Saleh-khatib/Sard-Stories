@@ -5,7 +5,7 @@ import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { openMemoryDb } from "../src/db/client";
-import { stories, storyPages } from "../src/db/schema";
+import { headDetections, stories, storyPages } from "../src/db/schema";
 import { M1SettingsSchema } from "../src/settings/schema";
 import { bookPages, brokenSpreads, cropToShape, fitLayout, guessPageSize, parsePageSize } from "../src/stories/book";
 import { compareVersions } from "../src/stories/compare-server";
@@ -112,12 +112,12 @@ describe("spreads in a story", () => {
     await addPages(ctx, id, [{ name: "wide.png", data }, { name: "page.png", data: await picture(300, 270) }]);
     const [p] = await pages();
     expect(p!.layout).toBe("spread");
-    expect((await publishCheck(ctx.db, id, tol)).pages[0]!.fitsPage).toBe(false);
+    expect((await publishCheck(ctx.db, id, settings.stories)).pages[0]!.fitsPage).toBe(false);
     const r = await cropPage(ctx, id, p!.id);
     expect(r).toEqual({ width: 600, height: 270, keptZones: false });
     const [after] = await pages();
     expect((await pixels(after!.imagePath)).equals(await pixels(data, { left: 50, top: 0, width: 600, height: 270 }))).toBe(true);
-    const check = await publishCheck(ctx.db, id, tol);
+    const check = await publishCheck(ctx.db, id, settings.stories);
     expect(check.pages[0]!.fitsPage).toBe(true);
     expect(check.warnings.some((w) => w.includes("shape"))).toBe(false);
   });
@@ -125,7 +125,7 @@ describe("spreads in a story", () => {
   it("warns when a spread would print across a page turn, and keeps layouts in versions", async () => {
     const { ctx, id, pages } = await story();
     await addPages(ctx, id, [{ name: "p1.png", data: await picture(300, 270) }, { name: "s2.png", data: await picture(600, 270) }]);
-    const check = await publishCheck(ctx.db, id, tol);
+    const check = await publishCheck(ctx.db, id, settings.stories);
     expect(check.warnings).toContain("Page 2 is a spread but falls on book pages 2–3, across a page turn. Add or remove a single page before it.");
 
     // Published versions keep each page's layout; compare reports a change.
@@ -138,5 +138,17 @@ describe("spreads in a story", () => {
     await setLayout(ctx, id, spread!.id, "single");
     const c = await compareVersions(ctx, id, 1, "working");
     expect(c.pages[1]!.changes).toEqual(["Now a single page"]);
+  });
+
+  it("warns when a detected face sits in the fold of a spread", async () => {
+    const { db, ctx, id, pages } = await story();
+    await addPages(ctx, id, [{ name: "s1.png", data: await picture(600, 270) }]);
+    const [p] = await pages();
+    // 15 mm gutter on 300 mm pages: 7.5 mm each side of the fold, 7.5 px on this 600 px spread.
+    const head = (hid: string, box: [number, number, number, number], ignored = false) => ({ id: hid, storyId: id, pageId: p!.id, box, score: 0.9, maskPath: "m.png", cropPath: "c.png", embedding: [1], ignored });
+    await db.insert(headDetections).values([head("in-fold", [295, 40, 340, 90]), head("clear", [100, 40, 150, 90]), head("just-clear", [308, 40, 350, 90]), head("ignored", [280, 40, 320, 90], true)]);
+    await db.update(stories).set({ detectedAt: new Date().toISOString() }).where(eq(stories.id, id));
+    expect((await publishCheck(db, id, settings.stories)).warnings).toContain("Page 1: a face sits in the fold, where the binding hides it.");
+    expect((await publishCheck(db, id, { ...settings.stories, gutterMm: 0 })).warnings.some((w) => w.includes("fold"))).toBe(false);
   });
 });

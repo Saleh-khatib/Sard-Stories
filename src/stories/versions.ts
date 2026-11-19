@@ -107,7 +107,7 @@ export async function publish(ctx: Ctx, storyId: string, note?: string): Promise
   const s = await story(ctx.db, storyId);
   if (s.status === "archived") throw new ValidationError("Unarchive the story before publishing it", 409);
   if (s.draftVersion == null) throw new ValidationError(`Nothing new to publish: v${s.currentVersion} is live and unchanged`, 409);
-  const check = await publishCheck(ctx.db, storyId, ctx.settings.stories.shapeTolerance);
+  const check = await publishCheck(ctx.db, storyId, ctx.settings.stories);
   if (!check.ok) throw new PublishBlocked(check.problems);
 
   const n = s.draftVersion;

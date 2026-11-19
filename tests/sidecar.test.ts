@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { findHeads } from "../src/pipeline/sidecar";
+import { embedHeads, findHeads } from "../src/pipeline/sidecar";
 import { MaskingSchema } from "../src/settings/schema";
 
 describe("sidecar client", () => {
@@ -17,9 +17,26 @@ describe("sidecar client", () => {
     const settings = MaskingSchema.parse({ headGrowPct: 20, headScoreMin: 0.4 });
     const out = await findHeads(settings, Buffer.from("x"), fake);
     expect(seen?.get("score_min")).toBe("0.4");
+    expect(seen?.get("face_point_y")).toBe("0.65");
     expect(out.heads).toHaveLength(1); // the entry without a mask is skipped
     const grown = out.heads[0]!.mask.reduce((a, v) => a + v, 0);
     expect(grown).toBeGreaterThan(100); // original 10x10 grew by ~2px
     expect(out.heads[0]!.mask[20 * W + 20]).toBe(1);
+  });
+
+  it("sends each head mask as its own PNG file part, so 4K pages stay under the sidecar's 1 MB field cap", async () => {
+    // Two full-size masks of a 4096 × 1842 spread with noise: as one base64 text field these exceed 1 MB.
+    const W = 4096, H = 1842;
+    const noisy = () => { const d = new Uint8Array(W * H); for (let k = 0; k < d.length; k += 7) d[k] = (k * 2654435761) % 3 === 0 ? 1 : 0; return { data: d, width: W, height: H }; };
+    let seen: FormData | undefined;
+    const fake = (async (_url: string, init: RequestInit) => { seen = init.body as FormData; return new Response(JSON.stringify({ embeddings: [[1], [2]] })); }) as unknown as typeof fetch;
+    const out = await embedHeads(MaskingSchema.parse({}), Buffer.from("x"), [[0, 0, 10, 10], [20, 20, 30, 30]], [noisy(), noisy()], fake);
+    expect(out).toEqual([[1], [2]]);
+    expect(seen?.get("masks")).toBeNull();
+    const parts = seen?.getAll("mask") as File[];
+    expect(parts.map((f) => [f.name, f.type])).toEqual([["mask-0.png", "image/png"], ["mask-1.png", "image/png"]]);
+    expect(parts.reduce((a, f) => a + f.size, 0) * 4 / 3).toBeGreaterThan(1024 * 1024);
+    const meta = await sharp(Buffer.from(await parts[0]!.arrayBuffer())).metadata();
+    expect([meta.width, meta.height]).toEqual([W, H]);
   });
 });

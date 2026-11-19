@@ -94,6 +94,9 @@ export const MaskingSchema = z.object({
   headNmsIou: z.number().min(0).max(1).default(0.5),
   headMinWidthPct: z.number().min(0).default(3),
   headGrowPct: z.number().min(0).default(12),
+  // SAM also gets a point this far down each head box (0 = the box alone). Stops a hat or big hair taking the mask
+  // without the face: on the Christmas spreads 0.65 took fully covered faces from 40 to 62 of 88, World Cup 45 to 47 of 47.
+  headFacePointY: z.number().min(0).max(1).default(0.65),
   // Cast matching: a head is suggested for a character when its best match to that character's tagged heads is at least this similar
   // and beats the next character by the margin. Everything below stays unassigned for the author.
   castMatchMin: z.number().min(-1).max(1).default(0.5),
@@ -196,6 +199,7 @@ export const StoriesSchema = z.object({
   textStyles: z.array(z.string()).min(1).default(["Title", "Narration", "Dialogue", "Credit"]),
   pageSizes: z.array(z.string().regex(/^\d+(\.\d+)?x\d+(\.\d+)?$/)).min(1).default(["300x270", "210x210"]),
   shapeTolerance: z.number().min(0).max(0.5).default(0.03),
+  gutterMm: z.number().min(0).default(15),
 });
 
 export const QueueSchema = z.object({

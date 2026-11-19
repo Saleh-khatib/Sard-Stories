@@ -22,7 +22,8 @@ export type PageMapping = {
 };
 export type PublishCheck = { ok: boolean; problems: Problem[]; warnings: string[]; pages: PageMapping[] };
 
-export async function publishCheck(db: Db, storyId: string, shapeTolerance = StoriesSchema.parse({}).shapeTolerance): Promise<PublishCheck> {
+export async function publishCheck(db: Db, storyId: string, book: { shapeTolerance: number; gutterMm: number } = StoriesSchema.parse({})): Promise<PublishCheck> {
+  const { shapeTolerance, gutterMm } = book;
   const [story] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
   if (!story) throw new Error(`Story ${storyId} not found`);
   const pages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId)).orderBy(storyPages.number);
@@ -70,6 +71,13 @@ export async function publishCheck(db: Db, storyId: string, shapeTolerance = Sto
       const p = pages.find((x) => x.id === m.pageId)!;
       const other = fitLayout(p.width, p.height, size, shapeTolerance);
       warnings.push(`Page ${p.number} is not the shape of ${p.layout === "spread" ? "a spread" : "a page"}${other.fits && other.layout !== p.layout ? `; it looks like ${other.layout === "spread" ? "a spread" : "a single page"}` : ", so print would crop its edges; crop it to the page shape"}.`);
+    }
+    // A face in the gutter disappears into the binding. Detected heads (not ignored) are checked by their box.
+    for (const p of pages) {
+      if (p.layout !== "spread" || !gutterMm) continue;
+      const half = (gutterMm / (2 * size.widthMm)) * p.width / 2, fold = p.width / 2;
+      const inFold = heads.filter((h) => h.pageId === p.id && !h.ignored && h.box[0] < fold + half && h.box[2] > fold - half).length;
+      if (inFold) warnings.push(`Page ${p.number}: ${inFold === 1 ? "a face sits" : `${inFold} faces sit`} in the fold, where the binding hides ${inFold === 1 ? "it" : "them"}.`);
     }
     for (const b of brokenSpreads(pages)) warnings.push(`Page ${b.number} is a spread but falls on book pages ${b.bookPages[0]}–${b.bookPages[1]}, across a page turn. Add or remove a single page before it.`);
   }
