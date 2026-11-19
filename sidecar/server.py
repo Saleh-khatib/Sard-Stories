@@ -42,9 +42,12 @@ def health():
 
 @app.post("/heads")
 async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms_iou: float = Form(0.5),
-                min_width_pct: float = Form(3.0), with_masks: bool = Form(True), face_point_y: float = Form(0.0)):
+                min_width_pct: float = Form(3.0), with_masks: bool = Form(True), face_point_y: float = Form(0.0),
+                contain_max: float = Form(1.01)):
     """Heads with a SAM mask each. face_point_y > 0 adds a positive point at the box's centre column, that far down the
-    box (0.6 = a little below the middle, where the face is), so SAM keeps the face and not only a hat or hair."""
+    box (0.6 = a little below the middle, where the face is), so SAM keeps the face and not only a hat or hair.
+    A box lying at least contain_max inside a bigger kept box is a part of that head found again (a face, a hat's bell),
+    so it is dropped and the whole head kept, whichever scored higher. Above 1 turns this off."""
     img = Image.open(io.BytesIO(await image.read())).convert("RGB")
     W, H = img.size
     with torch.no_grad():
@@ -58,6 +61,11 @@ async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms
             continue
         if all(iou(b, boxes[j]) <= nms_iou for j in keep):
             keep.append(i)
+    area = lambda b: (b[2] - b[0]) * (b[3] - b[1])
+    def inside(a, b):  # share of a that lies inside b
+        iw = max(0, min(a[2], b[2]) - max(a[0], b[0])); ih = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        return iw * ih / area(a) if area(a) else 0
+    keep = [i for i in keep if not any(j != i and area(boxes[j]) > area(boxes[i]) and inside(boxes[i], boxes[j]) >= contain_max for j in keep)]
     boxes, scores = boxes[keep], scores[keep]
     masks = []
     if with_masks and len(boxes):

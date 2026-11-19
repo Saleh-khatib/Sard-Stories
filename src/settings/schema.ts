@@ -93,6 +93,9 @@ export const MaskingSchema = z.object({
   headScoreMin: z.number().min(0).max(1).default(0.3),
   headNmsIou: z.number().min(0).max(1).default(0.5),
   headMinWidthPct: z.number().min(0).default(3),
+  // A head box this much inside a bigger one is a part of that head found again (a face, a hat's bell): only the whole
+  // head is kept. Christmas duplicates sit 79-99% inside; real overlapping heads in World Cup at most 57%. Above 1 = off.
+  headContainMax: z.number().min(0).max(1.01).default(0.7),
   headGrowPct: z.number().min(0).default(12),
   // SAM also gets a point this far down each head box (0 = the box alone). Stops a hat or big hair taking the mask
   // without the face: on the Christmas spreads 0.65 took fully covered faces from 40 to 62 of 88, World Cup 45 to 47 of 47.

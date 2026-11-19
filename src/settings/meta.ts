@@ -74,6 +74,7 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "masking.headScoreMin": { label: "Lowest detection score", hint: "0 to 1. Lower finds more heads, and more false ones.", section: "Head detection" },
   "masking.headNmsIou": { label: "Overlap to merge detections", hint: "0 to 1.", section: "Head detection" },
   "masking.headMinWidthPct": { label: "Smallest head", unit: "% of page width", section: "Head detection" },
+  "masking.headContainMax": { label: "Drop a head inside another at", hint: "A box this much inside a bigger head box (0.7 = 70%) is a part of that head found twice, such as the face or a hat's bell, so only the whole head is kept. Above 1 keeps both.", section: "Head detection" },
   "masking.headGrowPct": { label: "Grow head masks by", unit: "% of head height", hint: "So no hair is left outside the mask.", section: "Head detection" },
   "masking.headFacePointY": { label: "Face point", hint: "How far down each head box SAM is told the face is: 0.65 is a little below the middle. 0 uses the box alone, which can mask only a hat or the hair.", section: "Head detection" },
   "masking.castMatchMin": { label: "Lowest similarity to suggest", hint: "-1 to 1. Below it a head stays for you to tag.", section: "Cast matching" },
