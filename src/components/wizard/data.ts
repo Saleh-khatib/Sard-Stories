@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TextStyle } from "@/settings/schema";
 import type { DraftView } from "@/stories/library";
 import { StorySettingsSchema, type StorySettings } from "@/stories/schema";
 import { applyAnswer } from "@/wizard/story-answers";
@@ -9,7 +10,7 @@ import { libKeys } from "../stories/data";
 import { notifyStoryChanged } from "../story-context";
 
 export type { DraftView };
-export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: string[]; pageSizes: string[]; shapeTolerance: number; longestName: string; textSafeMm: number };
+export type StoryOptions = { artStyles: string[]; ageRanges: string[]; languages: string[]; rtlLanguages: string[]; tags: string[]; accentColors: string[]; textStyles: TextStyle[]; pageSizes: string[]; shapeTolerance: number; longestName: string; textSafeMm: number };
 
 /** What the Story text step can change on a character: its tag and its variables. */
 export type CharacterPatch = Partial<{ tag: string; gender: "boy" | "girl" | null; allowedGenders: ("boy" | "girl")[]; nameMaxLength: number | null; personalise: "required" | "optional" | "never" | null }>;
@@ -20,7 +21,10 @@ export const useDraft = (id: string | null) =>
   useQuery({ queryKey: draftKey(id), queryFn: () => api<DraftView>(`/api/stories/${id}/draft`), enabled: !!id });
 
 export const useStoryOptions = () =>
-  useQuery({ queryKey: ["settings", "stories"], queryFn: () => api<{ settings: { stories: StoryOptions } }>("/api/settings").then((r) => r.settings.stories), staleTime: 60_000 });
+  useQuery({
+    queryKey: ["settings", "stories"], staleTime: 60_000,
+    queryFn: () => api<{ settings: { stories: Omit<StoryOptions, "textStyles">; text: { styles: TextStyle[] } } }>("/api/settings").then((r) => ({ ...r.settings.stories, textStyles: r.settings.text.styles })),
+  });
 
 const send = (method: string, body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 

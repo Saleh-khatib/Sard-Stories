@@ -6,9 +6,11 @@ import dynamic from "next/dynamic";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { tween } from "@/lib/motion";
 import { previewUrl } from "../scenes/data";
-import { bookPages } from "@/stories/book";
+import { bookPages, type PageSize } from "@/stories/book";
 import { IconButton, Kbd } from "../ui";
-import type { Preview } from "./data";
+import type { TextStyle } from "@/settings/schema";
+import { pxPerMm } from "@/stories/text-style";
+import type { BookPreview } from "./data";
 import type { PreviewText } from "@/stories/library";
 import type { SlotValue } from "@/stories/tokens";
 import { TextLayer, drawnSlots } from "./text-layer";
@@ -21,13 +23,14 @@ type FlipApi = { pageFlip: () => { flipNext: () => void; flipPrev: () => void } 
 type PageProps = {
   src: string | null; n: number; half: "left" | "right" | null; pic: { width: number; height: number } | null;
   pageW: number; pageH: number; texts: PreviewText[]; slots: Record<string, SlotValue>; rtl: boolean;
+  styles: TextStyle[] | undefined; size: PageSize | null;
 };
 
 /**
  * One book page: a whole single picture, or one half of a spread (the spread drawn across two pages' width and
  * shifted). The picture keeps its shape, centred; its text is drawn over it at the same scale.
  */
-const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, n, half, pic, pageW, pageH, texts, slots, rtl }, ref) {
+const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, n, half, pic, pageW, pageH, texts, slots, rtl, styles, size }, ref) {
   const sheetW = half ? 2 * pageW : pageW;
   const s = pic ? Math.min(sheetW / pic.width, pageH / pic.height) : 0;
   const dw = pic ? pic.width * s : sheetW, dh = pic ? pic.height * s : pageH;
@@ -38,7 +41,7 @@ const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, n, half,
           <div className="absolute top-0" style={{ left: half === "right" ? -pageW : 0, width: sheetW, height: pageH }}>
             <div className="absolute text-black" style={{ left: (sheetW - dw) / 2, top: (pageH - dh) / 2, width: dw, height: dh }}>
               <img src={src} alt={half ? `Page ${n}, ${half} half of a spread` : `Page ${n}`} loading="lazy" decoding="async" draggable={false} className="size-full max-w-none" />
-              <TextLayer texts={texts} scale={s} slots={slots} rtl={rtl} />
+              <TextLayer texts={texts} scale={s} perMm={pic && size ? pxPerMm({ width: pic.width, layout: half ? "spread" : "single" }, size) : null} slots={slots} rtl={rtl} styles={styles} />
             </div>
           </div>
         </div>
@@ -48,7 +51,7 @@ const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, n, half,
 });
 
 /** The book as it will be read: two pages side by side on a wide screen, one on a phone. Right-to-left books open from the right. */
-export function PageFlipper({ preview, loading, title, onClose, slots: given }: { preview: Preview | undefined; loading: boolean; title: string; onClose: () => void; slots?: Record<string, SlotValue> }) {
+export function PageFlipper({ preview, loading, title, onClose, slots: given }: { preview: BookPreview | undefined; loading: boolean; title: string; onClose: () => void; slots?: Record<string, SlotValue> }) {
   const book = useRef<FlipApi | null>(null);
   const [index, setIndex] = useState(0);
   const [box, setBox] = useState({ w: 1200, h: 800 });
@@ -132,7 +135,7 @@ export function PageFlipper({ preview, loading, title, onClose, slots: given }: 
             showPageCorners disableFlipByClick={false} className="" style={{}}
             onFlip={(e: { data: number }) => setIndex(e.data)}
           >
-            {pages.map((p) => <Page key={p.number} n={p.number} src={p.src} half={p.half} pic={p.pic} pageW={pageW} pageH={Math.round(pageH)} texts={(p.pageId && textsOn.get(p.pageId)) || []} slots={slots} rtl={rtl} />)}
+            {pages.map((p) => <Page key={p.number} n={p.number} src={p.src} half={p.half} pic={p.pic} pageW={pageW} pageH={Math.round(pageH)} texts={(p.pageId && textsOn.get(p.pageId)) || []} slots={slots} rtl={rtl} styles={preview.styles} size={preview.pageSize} />)}
           </HTMLFlipBook>
         )}
         <IconButton icon={ChevronRight} label={rtl ? "Previous page" : "Next page"} shortcut="ArrowRight" onClick={rtl ? prev : next} className="!text-white hover:!bg-white/15" />

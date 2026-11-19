@@ -4,7 +4,8 @@ import { Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FIELD_META, labelOf, promptVariables } from "@/settings/meta";
 import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION } from "@/settings/constants";
-import type { Price } from "@/settings/schema";
+import type { Price, TextStyle } from "@/settings/schema";
+import { TextStylesEditor } from "./TextStylesEditor";
 import { IconButton, Kbd, StatusPill, cn, fieldCls } from "../ui";
 
 const CHOICES: Record<string, readonly string[]> = {
@@ -37,7 +38,7 @@ export function SettingField(p: Props) {
   const meta = FIELD_META[p.path];
   const label = labelOf(p.path);
   const id = idOf(p.path);
-  const wide = p.path.startsWith("prompts.") || p.path === "models.prices";
+  const wide = p.path.startsWith("prompts.") || p.path === "models.prices" || p.path === "text.styles";
   return (
     <div className={cn("grid gap-2 py-4", !wide && "md:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] md:gap-6")}>
       <div className="min-w-0">
@@ -64,6 +65,7 @@ function control(p: Props, id: string): ReactNode {
   const unit = FIELD_META[path]?.unit;
   const invalid = p.error ? true : undefined;
 
+  if (path === "text.styles") return <TextStylesEditor id={id} value={value as TextStyle[]} defaults={p.def as TextStyle[]} onChange={onChange} />;
   if (path === "models.prices") return <PriceTable id={id} value={value as Record<string, Price>} onChange={onChange} />;
   if (typeof value === "boolean") {
     return (

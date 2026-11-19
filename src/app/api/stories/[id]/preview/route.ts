@@ -11,12 +11,12 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const { db } = await storyCtx();
+    const { db, settings } = await storyCtx();
     const v = new URL(req.url).searchParams.get("version");
     let version: number | null = null;
     if (v && v !== "working") version = Number(v);
     else if (!v) version = (await db.select({ v: stories.currentVersion }).from(stories).where(eq(stories.id, id)).limit(1))[0]?.v ?? null;
-    return NextResponse.json(await previewPages(db, id, version));
+    return NextResponse.json({ ...(await previewPages(db, id, version)), styles: settings.text.styles });
   } catch (e) {
     return storyError(e);
   }

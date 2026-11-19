@@ -22,7 +22,7 @@ export function isNotModified(ifNoneMatch: string | null, etag: string): boolean
 export const FILE_CACHE_CONTROL = "private, no-cache";
 
 /** The folders the app serves files from. Anything else is refused. */
-export const SERVED_ROOTS = ["out/m1", "out/studio", "storage/scenes", "storage/stories", "test-data/scenes", "test-data/masks", "test-data/m2"];
+export const SERVED_ROOTS = ["out/m1", "out/studio", "storage/scenes", "storage/stories", "storage/fonts", "test-data/scenes", "test-data/masks", "test-data/m2"];
 
 /** The absolute path of a served file from its path under the project ("storage/scenes/x/original.png"), or null if it is not served. */
 export function servedPath(rel: string, cwd = process.cwd()): string | null {

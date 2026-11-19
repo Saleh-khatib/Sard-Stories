@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION } from "./constants";
+import { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION, TEXT_ALIGNS } from "./constants";
 
 export { FORCE_SIZES, OUTPUT_SIZES, PERSON_GENERATION, SETTINGS_TABS, type SettingsTab } from "./constants";
 export const OutputSizeSchema = z.enum(OUTPUT_SIZES);
@@ -199,7 +199,6 @@ export const StoriesSchema = z.object({
   rtlLanguages: z.array(z.string()).default(["Arabic"]),
   tags: z.array(z.string()).default(["Sport", "Adventure", "Family", "Holiday", "Bedtime"]),
   accentColors: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).default(["#f97316", "#256f82", "#16a34a", "#db2777", "#2563eb"]),
-  textStyles: z.array(z.string()).min(1).default(["Title", "Narration", "Dialogue", "Credit"]),
   pageSizes: z.array(z.string().regex(/^\d+(\.\d+)?x\d+(\.\d+)?$/)).min(1).default(["300x270", "210x210"]),
   shapeTolerance: z.number().min(0).max(0.5).default(0.03),
   gutterMm: z.number().min(0).default(15),
@@ -207,6 +206,35 @@ export const StoriesSchema = z.object({
   longestName: z.string().min(1).default("Christopherson"),
   /** Text boxes keep this far from the trim and from the fold of a spread. */
   textSafeMm: z.number().min(0).default(10),
+});
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+
+/** How one kind of story text is set in print: its font, size, colour, glow and alignment, and how far it may shrink to fit its box. */
+export const TextStyleSchema = z.object({
+  name: z.string().trim().min(1),
+  /** A font file uploaded in Settings, kept under the storage root as fonts/<file>. Null sets the text in the app's own sans. */
+  font: z.string().regex(/^[0-9a-f]{16}\.(ttf|otf)$/).nullable().default(null),
+  sizePt: z.number().min(4).max(300).default(18),
+  color: z.string().regex(HEX).default("#1f1a14"),
+  /** A soft outline behind the letters, so text reads over busy art. 0 is none. */
+  glowPt: z.number().min(0).max(24).default(0),
+  glowColor: z.string().regex(HEX).default("#ffffff"),
+  align: z.enum(TEXT_ALIGNS).default("center"),
+  /** A multiple of the size. */
+  lineHeight: z.number().min(0.8).max(3).default(1.25),
+  /** Text that overflows its box shrinks, but never below this share of its size: below it the page is flagged. */
+  minShrinkPct: z.number().int().min(30).max(100).default(80),
+});
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+
+const style = (name: string, more: Partial<TextStyle> = {}) => TextStyleSchema.parse({ name, ...more });
+
+/** The text styles a story's text picks from. A text names its style, so renaming a style here leaves texts to be set again. */
+export const TextSchema = z.object({
+  styles: z.array(TextStyleSchema).min(1)
+    .refine((l) => new Set(l.map((s) => s.name.toLowerCase())).size === l.length, "Two styles have the same name")
+    .default(() => [style("Title", { sizePt: 40, lineHeight: 1.1 }), style("Narration"), style("Dialogue"), style("Credit", { sizePt: 10 })]),
 });
 
 export const QueueSchema = z.object({
@@ -225,6 +253,7 @@ export const M1SettingsSchema = z.object({
   prompts: PromptsSchema.default(() => PromptsSchema.parse({})),
   queue: QueueSchema.default(() => QueueSchema.parse({})),
   stories: StoriesSchema.default(() => StoriesSchema.parse({})),
+  text: TextSchema.default(() => TextSchema.parse({})),
 });
 
 export type M1Settings = z.infer<typeof M1SettingsSchema>;

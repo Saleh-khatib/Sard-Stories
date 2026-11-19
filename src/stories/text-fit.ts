@@ -1,7 +1,7 @@
 /**
  * Fitting a text into its box: the largest size at which the words, wrapped at spaces, fit the box's width and
- * height. Pure: the caller gives the width of a string at a size (a canvas in the browser; the real font file
- * once text styles carry fonts), so the editor, the book preview and the tests fit text the same way.
+ * height. Pure: the caller gives the width of a string at a size (a canvas in the browser, the style's font file
+ * through fontkit on the server), so the editor, the book preview, the publish check and the tests fit text alike.
  */
 
 /** Width of `text` set at `size` (any unit, the same as the box). */
@@ -32,11 +32,16 @@ export function wrapLines(text: string, width: number, size: number, measure: Me
   return out;
 }
 
-export type Fit = { size: number; lines: string[] };
+export type Fit = {
+  size: number;
+  lines: string[];
+  /** Even at the smallest size allowed the words do not fit: they run past the box. */
+  overflow: boolean;
+};
 
 /**
- * The largest size (to a 1/20 of the box height) at which the text fits. `lineHeight` is a multiple of the size;
- * `max` caps the size (a style's size, once styles have one). An empty text fits at `max`.
+ * The largest size (to a 1/2000 of the box height) at which the text fits. `lineHeight` is a multiple of the size;
+ * `max` caps the size (a style's size) and `min` is the smallest it may shrink to. An empty text fits at `max`.
  */
 export function fitText(text: string, box: { w: number; h: number }, measure: Measure, opts: { lineHeight?: number; max?: number; min?: number } = {}): Fit {
   const lh = opts.lineHeight ?? 1.25;
@@ -46,14 +51,16 @@ export function fitText(text: string, box: { w: number; h: number }, measure: Me
     const lines = wrapLines(text, box.w, size, measure);
     return lines.length * size * lh <= box.h + 1e-6 && lines.every((l) => measure(l, size) <= box.w + 1e-6) ? lines : null;
   };
-  if (!text.trim()) return { size: max, lines: [] };
-  let lo = min, hi = max, best: Fit = { size: min, lines: wrapLines(text, box.w, min, measure) };
-  const top = fits(hi);
-  if (top) return { size: hi, lines: top };
+  if (!text.trim()) return { size: max, lines: [], overflow: false };
+  const top = fits(max);
+  if (top) return { size: max, lines: top, overflow: false };
+  const bottom = fits(min);
+  if (!bottom) return { size: min, lines: wrapLines(text, box.w, min, measure), overflow: true };
+  let lo = min, hi = max, best: Fit = { size: min, lines: bottom, overflow: false };
   for (let i = 0; i < 24 && hi - lo > Math.max(0.25, box.h / 2000); i++) {
     const mid = (lo + hi) / 2;
     const lines = fits(mid);
-    if (lines) { best = { size: mid, lines }; lo = mid; } else hi = mid;
+    if (lines) { best = { size: mid, lines, overflow: false }; lo = mid; } else hi = mid;
   }
   return best;
 }

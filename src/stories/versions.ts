@@ -7,6 +7,7 @@ import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, orders, sceneRenders, scenes, stories, storyPages, storyTexts, storyVersions } from "../db/schema";
 import { STORAGE_ROOT } from "../orders/service";
 import type { M1Settings } from "../settings/schema";
+import { textCheck } from "../server/fonts";
 import { ValidationError, createScene, scenesRoot } from "../server/scenes";
 import { appendEvent, DEFAULT_ACTOR } from "./events";
 import { buildWorkingSnapshot, SnapshotSchema, StorySettingsSchema, type Snapshot } from "./snapshot";
@@ -107,7 +108,7 @@ export async function publish(ctx: Ctx, storyId: string, note?: string): Promise
   const s = await story(ctx.db, storyId);
   if (s.status === "archived") throw new ValidationError("Unarchive the story before publishing it", 409);
   if (s.draftVersion == null) throw new ValidationError(`Nothing new to publish: v${s.currentVersion} is live and unchanged`, 409);
-  const check = await publishCheck(ctx.db, storyId, ctx.settings.stories);
+  const check = await publishCheck(ctx.db, storyId, ctx.settings.stories, textCheck(ctx.settings.text.styles, ctx.root));
   if (!check.ok) throw new PublishBlocked(check.problems);
 
   const n = s.draftVersion;

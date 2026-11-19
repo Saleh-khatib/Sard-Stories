@@ -86,7 +86,15 @@ export default function SettingsPage() {
       // "generation.temperature: Too big" -> shown under that field.
       const list = ((e as { body?: { error?: string[] } }).body?.error ?? ["Could not save"]) as string[];
       const byPath: Record<string, string> = {};
-      for (const line of list) { const i = line.indexOf(": "); if (i > 0) byPath[line.slice(0, i)] = line.slice(i + 2); }
+      for (const line of list) {
+        const i = line.indexOf(": ");
+        if (i <= 0) continue;
+        // A field inside a table or list ("text.styles.1.sizePt") is shown under the table, saying which row.
+        const path = line.slice(0, i), atomic = ATOMIC_PATHS.find((x) => path.startsWith(`${x}.`));
+        if (!atomic) { byPath[path] = line.slice(i + 2); continue; }
+        const [row, ...field] = path.slice(atomic.length + 1).split(".");
+        byPath[atomic] = `${/^\d+$/.test(row!) ? `Row ${Number(row) + 1}` : row}${field.length ? `, ${field.join(".")}` : ""}: ${line.slice(i + 2)}`;
+      }
       setErrors(byPath);
       const first = Object.keys(byPath)[0];
       if (first && !q) setTab(first.split(".")[0] as SettingsTab);

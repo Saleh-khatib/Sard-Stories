@@ -5,7 +5,7 @@ import { FILE_CACHE_CONTROL, fileEtag, isNotModified, servedPath } from "@/serve
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", json: "application/json", html: "text/html; charset=utf-8" };
+const TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", json: "application/json", html: "text/html; charset=utf-8", ttf: "font/ttf", otf: "font/otf" };
 
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;

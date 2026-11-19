@@ -2,6 +2,7 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { StoryEvent } from "@/stories/events";
+import type { TextStyle } from "@/settings/schema";
 import type { Attention, LibraryQuery, LibraryRow, Preview, StoryOrder } from "@/stories/library";
 import type { Comparison } from "@/stories/compare";
 import type { PageMapping, Problem } from "@/stories/validate";
@@ -10,6 +11,8 @@ import { api } from "../cast/data";
 import { notifyStoryChanged } from "../story-context";
 
 export type { Attention, Comparison, LibraryRow, Preview, StoryEvent, StoryOrder, VersionSummary };
+/** A preview with the text styles in use now, to set its text in. */
+export type BookPreview = Preview & { styles: TextStyle[] };
 export type Stats = { stories: number; drafts: number; published: number; archived: number; orders: number };
 
 export const libKeys = {
@@ -40,7 +43,7 @@ export const useEvents = (id: string) => useQuery({ queryKey: libKeys.events(id)
 export const useVersions = (id: string) => useQuery({ queryKey: libKeys.versions(id), queryFn: () => api<{ versions: VersionSummary[] }>(`/api/stories/${id}/versions`).then((r) => r.versions) });
 export const useStoryOrders = (id: string) => useQuery({ queryKey: libKeys.orders(id), queryFn: () => api<{ orders: StoryOrder[] }>(`/api/stories/${id}/orders`).then((r) => r.orders) });
 export const usePreview = (id: string, v: number | "working" | "live") =>
-  useQuery({ queryKey: libKeys.preview(id, v), queryFn: () => api<Preview>(`/api/stories/${id}/preview${v === "live" ? "" : `?version=${v}`}`), enabled: !!id });
+  useQuery({ queryKey: libKeys.preview(id, v), queryFn: () => api<BookPreview>(`/api/stories/${id}/preview${v === "live" ? "" : `?version=${v}`}`), enabled: !!id });
 /** What changed between two versions (or a version and the draft). Two published versions are kept a minute (version folders never change); the draft is read fresh. */
 export const useCompare = (id: string, a: number | "working" | null, b: number | "working" | null) =>
   useQuery({ queryKey: libKeys.compare(id, a ?? 0, b ?? 0), queryFn: () => api<Comparison>(`/api/stories/${id}/compare?a=${a}&b=${b}`), enabled: !!id && a != null && b != null && a !== b, staleTime: a === "working" || b === "working" ? 0 : 60_000, placeholderData: keepPreviousData });

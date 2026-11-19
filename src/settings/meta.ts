@@ -17,10 +17,11 @@ export const TAB_META: Record<SettingsTab, { label: string; intro: string }> = {
   queue: { label: "Queue", intro: "How rendering jobs are queued." },
   prompts: { label: "Prompts", intro: "The text sent to the models. Words in {braces} are filled in for each order." },
   stories: { label: "Stories", intro: "The choices the Create Story wizard offers for a story's settings." },
+  text: { label: "Text styles", intro: "How story text is set in print. Sizes are in points on the printed page; a text that overflows its box shrinks down to its smallest size, and below it the page is flagged." },
 };
 
 /** Paths edited as one value (a table or a list), not field by field. */
-export const ATOMIC_PATHS = ["models.prices"];
+export const ATOMIC_PATHS = ["models.prices", "text.styles"];
 
 export const FIELD_META: Record<string, FieldMeta> = {
   "connection.project": { label: "Google Cloud project", hint: "Empty uses GOOGLE_CLOUD_PROJECT from the server's environment." },
@@ -102,10 +103,10 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "stories.rtlLanguages": { label: "Right-to-left languages", hint: "Stories in these read right to left, so page 1 is on the right." },
   "stories.tags": { label: "Tags" },
   "stories.accentColors": { label: "Accent colours", hint: "Hex colours, for example #f97316." },
-  "stories.textStyles": { label: "Text styles", hint: "Fonts, sizes and colours for each style come with the print settings." },
   "stories.pageSizes": { label: "Page sizes", hint: "One book page, width x height in millimetres, for example 300x270. A spread picture covers two pages." },
-  "stories.longestName": { label: "Longest-name test", hint: "The story text preview can fill every name with this one, to see how the longest likely name reads. Its length is what counts." },
+  "stories.longestName": { label: "Longest-name test", hint: "Every page's text is fitted with this name before publishing, and the preview can show it. A character with a name limit gets it cut to that many letters." },
   "stories.textSafeMm": { label: "Text safe margin", unit: "mm", hint: "Text boxes keep this far from the trimmed edge and from the fold of a spread. A box outside it is flagged before publishing." },
+  "text.styles": { label: "Styles", hint: "Each style's font file (TTF or OTF), size, colour, glow and alignment." },
   "stories.gutterMm": { label: "Gutter", unit: "mm", hint: "The band centred on the fold of a spread that the binding hides. A face in it is flagged before publishing. Confirm with the printer." },
   "stories.shapeTolerance": { label: "Page shape tolerance", hint: "How far a picture's shape may be from the page (or spread) shape before it needs cropping; 0.03 is 3%." },
 

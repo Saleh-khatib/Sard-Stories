@@ -20,6 +20,8 @@ sidecar/.venv/
 sidecar/__pycache__/
 out/local-test*/
 storage/models/
+# Uploaded font files: licensed to the client, kept on the server only
+storage/fonts/
 
 # Third-party design skill: reinstall from skills-lock.json, do not commit its files
 .agents/

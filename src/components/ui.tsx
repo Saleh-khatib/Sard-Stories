@@ -108,7 +108,7 @@ export const fieldCls = "h-11 rounded-xl border border-ink/30 bg-canvas px-3 tex
 /** A control with a label you can see. Use it instead of an aria-label or a placeholder alone. */
 export function Field({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: ReactNode }) {
   return (
-    <label className={cn("grid gap-1.5 text-sm font-medium", className)}>
+    <label className={cn("grid content-start gap-1.5 text-sm font-medium", className)}>
       <span>{label}</span>
       {children}
       {hint && <span className="text-xs font-normal text-mute">{hint}</span>}

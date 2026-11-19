@@ -5,12 +5,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
 import { bookPages, storyPageSize, textPlacement } from "@/stories/book";
+import { pxPerMm } from "@/stories/text-style";
 import { textCharacter, type TextCharacter } from "@/stories/characters";
 import { findNames, genderedToken, renderTokens, tokenChoices, tokeniseHit, tokenProblems, type Gender, type NameHit, type SlotValue } from "@/stories/tokens";
 import { previewUrl } from "../scenes/data";
 import { Button, Field, IconButton, Kbd, cn, fieldCls } from "../ui";
 import type { DraftView } from "./data";
 import { PageFlipper } from "../stories/PageFlipper";
+import { useTextKit, wordsOf } from "../stories/text-layer";
 import { usePreview as useBookPreview } from "../stories/data";
 import { PagePlacer } from "./PagePlacer";
 import { CharactersCard, PreviewBar, slotsOf, usePreview } from "./TextCharacters";
@@ -33,6 +35,8 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
   const [placing, setPlacing] = useState<string | null>(null);
   const [book, setBook] = useState(false);
   const flip = useBookPreview(book && draft ? draft.story.id : "", "working");
+  const styles = options?.textStyles;
+  const kit = useTextKit(styles);
   if (!draft) return null;
   const rtl = draft.story.settings.readingDirection === "rtl";
   const size = storyPageSize(draft.story.settings);
@@ -45,7 +49,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
     ages: Object.fromEntries(draft.characters.flatMap((c) => c.ages.map((a) => [a.tag, c.tag]))),
     allowed: Object.fromEntries(characters.map((c) => [c.tag, c.allowedGenders])),
   };
-  const styles = options?.textStyles ?? ["Narration"];
+  const styleNames = styles?.map((s) => s.name) ?? [];
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const plainCount = draft.texts.reduce((n, t) => n + findNames(t.text, characters, t.plainNames).length + findNames(t.textAr ?? "", characters, t.plainNames).length, 0);
 
@@ -70,6 +74,8 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
           const open = placing === p.id;
           const placed = blocks.filter((b) => b.box).length;
           const off = blocks.some((b) => { if (!b.box) return false; const w = textPlacement(b.box, p, size, safeMm); return w.crossesFold || !!w.outsideSafe; });
+          // With the preview's names, in the style's font at the book's size.
+          const overflow = !!kit && blocks.some((b) => b.box && kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box, b.style, size ? pxPerMm(p, size) : null).overflow);
           const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
           return (
             <li key={p.id} className="grid gap-4 p-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
@@ -79,9 +85,9 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                   <p className="text-sm font-medium tabular-nums">Page {p.number}</p>
                   <p className="text-xs tabular-nums text-mute">{onBook.length > 1 ? `book pp. ${onBook.join("–")}` : `book p. ${onBook[0]}`}</p>
                   {blocks.length > 0 && (
-                    <p className={cn("mt-1 flex items-center gap-1 text-xs", off ? "text-warn" : placed === blocks.length ? "text-ok" : "text-mute")}>
-                      {off ? <AlertTriangle className="size-3.5" aria-hidden /> : placed === blocks.length ? <CheckCircle2 className="size-3.5" aria-hidden /> : null}
-                      {off ? "Needs moving" : `${placed} of ${blocks.length} placed`}
+                    <p className={cn("mt-1 flex items-center gap-1 text-xs", off || overflow ? "text-warn" : placed === blocks.length ? "text-ok" : "text-mute")}>
+                      {off || overflow ? <AlertTriangle className="size-3.5" aria-hidden /> : placed === blocks.length ? <CheckCircle2 className="size-3.5" aria-hidden /> : null}
+                      {overflow ? "Does not fit" : off ? "Needs moving" : `${placed} of ${blocks.length} placed`}
                     </p>
                   )}
                 </div>
@@ -90,7 +96,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                 <AnimatePresence initial={false}>
                   {blocks.map((b) => (
                     <motion.div key={b.id} layout="position" variants={listItem} initial="hidden" animate="show" exit="exit">
-                      <TextBlockEditor block={b} styles={styles} characters={characters} rules={rules} slots={slots}
+                      <TextBlockEditor block={b} styles={styleNames} characters={characters} rules={rules} slots={slots}
                         onSave={(t) => actions.saveText.mutate(t, { onError: fail })}
                         onDelete={() => actions.deleteText.mutate(b.id, { onError: fail })} />
                     </motion.div>
@@ -98,7 +104,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                 </AnimatePresence>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" icon={Plus} loading={actions.saveText.isPending && actions.saveText.variables?.pageId === p.id && !actions.saveText.variables?.id}
-                    onClick={() => actions.saveText.mutate({ pageId: p.id, style: blocks.length ? "Narration" : styles.includes("Narration") ? "Narration" : styles[0]!, text: "" }, { onError: fail })}>
+                    onClick={() => actions.saveText.mutate({ pageId: p.id, style: newStyle(blocks, styleNames), text: "" }, { onError: fail })}>
                     Add text to page {p.number}
                   </Button>
                   {blocks.length > 0 && (
@@ -110,7 +116,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
               </div>
               {open && (
                 <div className="min-w-0 sm:col-span-2">
-                  <PagePlacer page={p} blocks={blocks} slots={slots} rtl={rtl} size={size} safeMm={safeMm} book={printed.filter((x) => x.pageId === p.id)}
+                  <PagePlacer page={p} blocks={blocks} slots={slots} rtl={rtl} size={size} safeMm={safeMm} kit={kit} book={printed.filter((x) => x.pageId === p.id)}
                     onBox={(b, box) => actions.placeText.mutate({ textId: b.id, box }, { onError: fail })} />
                 </div>
               )}
@@ -125,6 +131,9 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
     </div>
   );
 }
+
+/** A new text takes the style of the page's last text, else the story's body style, else the first style. */
+const newStyle = (blocks: Block[], names: string[]) => blocks[blocks.length - 1]?.style ?? names.find((n) => /narrat|body/i.test(n)) ?? names[0] ?? "Narration";
 
 type Which = "text" | "textAr";
 
@@ -175,7 +184,8 @@ function TextBlockEditor({ block, styles, characters, rules, slots, onSave, onDe
       <div className="flex items-end gap-2">
         <Field label="Style" className="w-40">
           <select className={cn(fieldCls, "font-normal")} value={style} onChange={(e) => { setStyle(e.target.value); save({ style: e.target.value }); }}>
-            {[...new Set([...styles, style])].map((s) => <option key={s}>{s}</option>)}
+            {styles.map((s) => <option key={s}>{s}</option>)}
+            {!styles.includes(style) && <option value={style}>{style} (not in Settings)</option>}
           </select>
         </Field>
         <span className="flex-1" />

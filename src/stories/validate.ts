@@ -1,11 +1,13 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
-import { StoriesSchema } from "../settings/schema";
+import { StoriesSchema, type TextStyle } from "../settings/schema";
 import { brokenSpreads, fitLayout, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
 import { StorySettingsSchema } from "./schema";
-import { personaliseOf } from "./characters";
-import { findNames, tokenProblems } from "./tokens";
+import { longestNameFor, personaliseOf, previewGender } from "./characters";
+import type { Measure } from "./text-fit";
+import { fitStyled, pxPerMm, styleOf } from "./text-style";
+import { findNames, renderTokens, tokenProblems, usesSlot, type Gender, type SlotValue } from "./tokens";
 
 /**
  * Can this story be published? Every page must be mapped, and the story needs a main character.
@@ -23,7 +25,10 @@ export type PageMapping = {
 };
 export type PublishCheck = { ok: boolean; problems: Problem[]; warnings: string[]; pages: PageMapping[] };
 
-export async function publishCheck(db: Db, storyId: string, book: { shapeTolerance: number; gutterMm: number; textSafeMm?: number } = StoriesSchema.parse({})): Promise<PublishCheck> {
+/** The text styles and a way to read their font files, for fitting every text to its box. */
+export type TextCheck = { styles: TextStyle[]; fonts: (file: string) => Promise<{ measure: Measure; missing: (text: string) => string[] } | null> };
+
+export async function publishCheck(db: Db, storyId: string, book: { shapeTolerance: number; gutterMm: number; textSafeMm?: number; longestName?: string } = StoriesSchema.parse({}), text?: TextCheck): Promise<PublishCheck> {
   const { shapeTolerance, gutterMm } = book;
   const textSafeMm = book.textSafeMm ?? StoriesSchema.parse({}).textSafeMm;
   const [story] = await db.select().from(stories).where(eq(stories.id, storyId)).limit(1);
@@ -116,6 +121,7 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
     else if (at.outsideSafe) warnings.push(`Page ${p.number}: the text “${words}” is closer than ${textSafeMm} mm to the trim${p.layout === "spread" ? " or the fold" : ""}.`);
   }
   if (unplaced.size) { const l = [...unplaced].sort((a, b) => a - b); warnings.push(`Text not placed on the page yet: ${l.length === 1 ? "page" : "pages"} ${l.join(", ")}.`); }
+  if (text && size) warnings.push(...(await fitWarnings(texts, pages, people, size, text, book.longestName ?? StoriesSchema.parse({}).longestName)));
 
   // A character's name left as plain words would not change with the child, unless the author said it is someone else.
   const plain = new Map<string, Set<number>>();
@@ -134,4 +140,61 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
   // How the text reads when an order leaves a character as drawn.
   for (const c of people) if (!c.gender && personaliseOf(c.role ?? null, c.personalise) !== "required") warnings.push(`${c.name}: say whether the character is drawn as a boy or a girl, so the text reads right when an order keeps them as drawn.`);
   return { ok: problems.length === 0, problems, warnings, pages: mapping };
+}
+
+type Person = { tag: string; name: string; gender: Gender | null; allowedGenders: Gender[]; nameMaxLength: number | null };
+const quote = (t: string) => (t.trim().length > 30 ? `${t.trim().slice(0, 30)}…` : t.trim());
+const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+/**
+ * Every placed text set in its style's font at the book's size: with the names as drawn, and with the longest-name
+ * test in each gender orders may pick. A text that does not fit even at its style's smallest size is flagged, with
+ * how many letters of a name still fit, so the box, the words or a name limit can be changed.
+ */
+async function fitWarnings(
+  texts: { pageId: string | null; style: string; text: string; textAr: string | null; box: { x: number; y: number; w: number; h: number } | null }[],
+  pages: { id: string; number: number; width: number; layout: Layout }[],
+  people: Person[], size: { widthMm: number; heightMm: number }, check: TextCheck, longestName: string,
+): Promise<string[]> {
+  const out: string[] = [];
+  const noFont = new Set<string>(), unknown = new Set<string>();
+  const fonts = new Map<string, Awaited<ReturnType<TextCheck["fonts"]>>>();
+  const metricsOf = async (file: string) => { if (!fonts.has(file)) fonts.set(file, await check.fonts(file)); return fonts.get(file)!; };
+  const drawn: Record<string, SlotValue> = Object.fromEntries(people.map((c) => [c.tag, { name: c.name, gender: previewGender(c) }]));
+  // A name of `n` letters from the longest-name test (never past a character's own limit), in one gender.
+  const named = (n: number, g: Gender): Record<string, SlotValue> =>
+    Object.fromEntries(people.map((c) => [c.tag, { name: longestNameFor(longestName.slice(0, n), c), gender: c.allowedGenders.includes(g) ? g : previewGender(c) }]));
+  const genders = [...new Set(people.flatMap((c) => c.allowedGenders))] as Gender[];
+
+  for (const t of texts) {
+    const p = pages.find((x) => x.id === t.pageId);
+    if (!p || !t.box) continue;
+    const style = styleOf(check.styles, t.style);
+    if (!check.styles.some((s) => s.name === t.style)) unknown.add(t.style);
+    if (!style.font) { noFont.add(style.name); continue; }
+    const font = await metricsOf(style.font);
+    if (!font) { out.push(`The font file of the text style “${style.name}” is missing. Upload it again in Settings, Text styles.`); noFont.add(style.name); continue; }
+    const perMm = pxPerMm(p, size);
+    for (const words of [t.text, t.textAr ?? ""].filter((w) => w.trim())) {
+      const gone = font.missing(renderTokens(words, drawn));
+      if (gone.length) out.push(`Page ${p.number}: the font of “${style.name}” has no letters for ${gone.slice(0, 6).join(" ")} in “${quote(words)}”.`);
+      const fits = (slots: Record<string, SlotValue>) => !fitStyled(renderTokens(words, slots), t.box!, style, font.measure, perMm).overflow;
+      if (!fits(drawn)) {
+        out.push(`Page ${p.number}: the text “${quote(words)}” does not fit its box in ${style.name}, even at ${style.minShrinkPct}% of its size. Make the box bigger or the text shorter.`);
+        continue;
+      }
+      const inText = people.filter((c) => usesSlot(words, c.tag));
+      if (!inText.length) continue;
+      const fitsAt = (n: number) => genders.every((g) => fits(named(n, g)));
+      if (fitsAt(longestName.length)) continue;
+      // The longest name that still fits, letter by letter: fitting only gets harder as a name grows.
+      let lo = 0, hi = longestName.length;
+      while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fitsAt(mid)) lo = mid; else hi = mid; }
+      const longer = inText.filter((c) => !c.nameMaxLength || c.nameMaxLength > lo);
+      out.push(`Page ${p.number}: with a ${longestName.length}-letter name (${longestName}) the text “${quote(words)}” does not fit its box, even at ${style.minShrinkPct}% of ${style.name}'s size. ${lo ? `Names up to ${lo} letters fit: make the box bigger or the text shorter, or give ${list(longer.map((c) => c.name))} a name limit of ${lo}.` : "Make the box bigger or the text shorter."}`);
+    }
+  }
+  for (const n of unknown) out.push(`The text style “${n}” is no longer in Settings, so its text is set as “${check.styles[0]!.name}”. Pick a style for it again.`);
+  if (noFont.size) out.push(`${noFont.size === 1 ? "The text style" : "The text styles"} ${list([...noFont].map((n) => `“${n}”`))} ${noFont.size === 1 ? "has" : "have"} no font file yet, so ${noFont.size === 1 ? "its" : "their"} text is not checked against its box. Choose a font in Settings, Text styles.`);
+  return out;
 }

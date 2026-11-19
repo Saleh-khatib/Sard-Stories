@@ -5,15 +5,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from "react-konva";
 import { readToken } from "@/lib/colors";
 import type { Box } from "@/stories/book";
-import { fitText, type Measure } from "@/stories/text-fit";
+import { MM_PER_PT } from "@/stories/text-style";
+import type { TextKit } from "../stories/text-layer";
 
 export type CanvasBlock = {
   id: string;
   /** The words as they read, tokens filled in. */
   words: string;
+  /** The text style's name. */
+  style: string;
   rtl: boolean;
   box: Box | null;
-  /** Too close to the trim or the fold, or across the fold. */
+  /** Too close to the trim or the fold, across the fold, or not fitting its box. */
   bad: boolean;
 };
 
@@ -29,8 +32,9 @@ type Props = {
   onSelect: (id: string) => void;
   /** A new place for a block's box, in picture pixels. */
   onBox: (id: string, box: Box) => void;
-  measure: Measure;
-  family: string;
+  kit: TextKit;
+  /** Picture pixels per printed millimetre, or null with no page size. */
+  perMm: number | null;
   /** The tallest the page may be on screen, in CSS pixels. */
   maxHeight: number;
 };
@@ -51,7 +55,7 @@ function useImage(url: string): HTMLImageElement | null {
  * One page with its text boxes. Drag on the page to draw the selected text's box; drag a box to move it, its
  * handles to resize it. The trim's safe margin and the fold (on a spread) are drawn dashed.
  */
-export default function TextCanvas({ url, width, height, spread, safe, blocks, selected, onSelect, onBox, measure, family, maxHeight }: Props) {
+export default function TextCanvas({ url, width, height, spread, safe, blocks, selected, onSelect, onBox, kit, perMm, maxHeight }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const tr = useRef<Konva.Transformer>(null);
   const nodes = useRef(new Map<string, Konva.Rect>());
@@ -121,11 +125,14 @@ export default function TextCanvas({ url, width, height, spread, safe, blocks, s
           <Layer>
             {blocks.filter((b) => b.box).map((b) => {
               const x = b.box!.x * scale, y = b.box!.y * scale, w = b.box!.w * scale, h = b.box!.h * scale;
-              const fit = fitText(b.words, { w, h }, measure);
-              const on = b.id === selected;
+              const shownPerMm = perMm == null ? null : perMm * scale;
+              const fit = kit.fit(b.words, { w, h }, b.style, shownPerMm);
+              const st = fit.style;
+              const glow = !st.glowPt ? 0 : shownPerMm == null ? (fit.size * st.glowPt) / st.sizePt : st.glowPt * MM_PER_PT * shownPerMm;
               return (
-                <Text key={`t-${b.id}`} x={x} y={y} width={w} height={h} text={fit.lines.join("\n")} fontSize={fit.size} fontFamily={family} lineHeight={1.25}
-                  align="center" verticalAlign="middle" fill={ink.shadow} listening={false} opacity={on ? 1 : 0.85} direction={b.rtl ? "rtl" : "ltr"} />
+                <Text key={`t-${b.id}`} x={x} y={y} width={w} height={h} text={fit.lines.join("\n")} fontSize={fit.size} fontFamily={fit.family} lineHeight={st.lineHeight}
+                  align={st.align} verticalAlign="middle" wrap="none" fill={st.color} listening={false} direction={b.rtl ? "rtl" : "ltr"}
+                  shadowEnabled={glow > 0} shadowColor={st.glowColor} shadowBlur={glow * 2} shadowOpacity={1} />
               );
             })}
             {blocks.filter((b) => b.box).map((b) => {
