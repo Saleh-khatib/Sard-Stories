@@ -96,6 +96,9 @@ export const MaskingSchema = z.object({
   // A head box this much inside a bigger one is a part of that head found again (a face, a hat's bell): only the whole
   // head is kept. Christmas duplicates sit 79-99% inside; real overlapping heads in World Cup at most 57%. Above 1 = off.
   headContainMax: z.number().min(0).max(1.01).default(0.7),
+  // The detector also looks at the page centred on a canvas this many times its size (1 = off): it misses close-up heads that fill much
+  // of the page (Christmas: Dana's close-ups on 8 pages) and finds them once they fill less of the frame.
+  headPadScale: z.number().min(1).max(6).default(3),
   headGrowPct: z.number().min(0).default(12),
   // SAM also gets a point this far down each head box (0 = the box alone). Stops a hat or big hair taking the mask
   // without the face: on the Christmas spreads 0.65 took fully covered faces from 40 to 62 of 88, World Cup 45 to 47 of 47.
@@ -110,6 +113,9 @@ export const MaskingSchema = z.object({
   // Tuning on a handful of tags made matching worse in testing, so it needs this many tagged heads first.
   castTuneMinTagged: z.number().int().min(2).default(40),
   // Which age sheet a variant uses: up to childMaxYears is the child sheet, up to teenMaxYears the teen sheet, above that the adult sheet.
+  // Bringing Cast heads onto a page: a head touching one already there keeps the rest of its mask when at least this share
+  // of it is left; less means it is that same head found twice, and it is left out.
+  castClipKeepMin: z.number().min(0).max(1).default(0.5),
   castChildMaxYears: z.number().int().min(1).default(12),
   castTeenMaxYears: z.number().int().min(2).default(19),
   castProjectionDim: z.number().int().min(8).default(128),

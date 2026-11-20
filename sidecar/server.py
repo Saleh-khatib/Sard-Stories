@@ -43,17 +43,36 @@ def health():
 @app.post("/heads")
 async def heads(image: UploadFile = File(...), score_min: float = Form(0.3), nms_iou: float = Form(0.5),
                 min_width_pct: float = Form(3.0), with_masks: bool = Form(True), face_point_y: float = Form(0.0),
-                contain_max: float = Form(1.01)):
+                contain_max: float = Form(1.01), pad_scales: str = Form("1")):
     """Heads with a SAM mask each. face_point_y > 0 adds a positive point at the box's centre column, that far down the
     box (0.6 = a little below the middle, where the face is), so SAM keeps the face and not only a hat or hair.
     A box lying at least contain_max inside a bigger kept box is a part of that head found again (a face, a hat's bell),
-    so it is dropped and the whole head kept, whichever scored higher. Above 1 turns this off."""
+    so it is dropped and the whole head kept, whichever scored higher. Above 1 turns this off.
+    pad_scales ("1,3") also looks at the picture centred on a grey canvas that many times its size: the detector misses
+    a close-up head that fills much of the picture, and finds it once it fills less of the frame. Boxes from every
+    scale are mapped back to the picture and merged by the rules above; masks are always made on the picture itself."""
     img = Image.open(io.BytesIO(await image.read())).convert("RGB")
     W, H = img.size
-    with torch.no_grad():
-        inp = det_proc(images=img.resize((IMGSZ, IMGSZ)), return_tensors="pt", do_resize=False).to(DEV)
-        res = det_proc.post_process_object_detection(det(**inp), threshold=score_min, target_sizes=[(H, W)])[0]
-    boxes, scores = res["boxes"].cpu().numpy(), res["scores"].cpu().numpy()
+    found_boxes, found_scores = [], []
+    for k in sorted({max(1.0, float(s)) for s in pad_scales.split(",") if s.strip()} or {1.0}):
+        PW, PH = round(W * k), round(H * k)
+        ox, oy = (PW - W) // 2, (PH - H) // 2
+        view = img
+        if k > 1:
+            view = Image.new("RGB", (PW, PH), (128, 128, 128))
+            view.paste(img, (ox, oy))
+        with torch.no_grad():
+            inp = det_proc(images=view.resize((IMGSZ, IMGSZ)), return_tensors="pt", do_resize=False).to(DEV)
+            res = det_proc.post_process_object_detection(det(**inp), threshold=score_min, target_sizes=[(PH, PW)])[0]
+        for b, s in zip(res["boxes"].cpu().numpy(), res["scores"].cpu().numpy()):
+            x0, y0, x1, y1 = b[0] - ox, b[1] - oy, b[2] - ox, b[3] - oy
+            cx0, cy0, cx1, cy1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
+            # A box mostly on the grey canvas is not a head in the picture.
+            if cx1 <= cx0 or cy1 <= cy0 or (cx1 - cx0) * (cy1 - cy0) < 0.5 * (x1 - x0) * (y1 - y0):
+                continue
+            found_boxes.append([cx0, cy0, cx1, cy1]); found_scores.append(float(s))
+    boxes = np.array(found_boxes, dtype=np.float32).reshape(-1, 4)
+    scores = np.array(found_scores, dtype=np.float32)
     keep = []
     for i in np.argsort(-scores):
         b = boxes[i]

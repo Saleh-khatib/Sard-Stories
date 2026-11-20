@@ -25,7 +25,21 @@ export function snapBox(maskBox: Box, imgW: number, imgH: number, paddingPct: nu
     return best;
   };
 
-  const best = pick(maskBox.width + 2 * padX, maskBox.height + 2 * padY) ?? pick(maskBox.width, maskBox.height);
+  // A close-up head can reach from the top of the picture to the bottom. Whole multiples of a ratio (16k × 9k) then
+  // never fit a picture whose height is not one (1291 px), so the last resort is the biggest box of each ratio inside
+  // the picture, rounded down to whole pixels: within a pixel of the ratio, so the model's output scales down to it
+  // without visible stretch.
+  const largest = () => {
+    let best: { label: string; w: number; h: number; area: number } | null = null;
+    for (const r of SUPPORTED_RATIOS) {
+      const s = Math.min(imgW / r.w, imgH / r.h);
+      const w = Math.floor(r.w * s), h = Math.floor(r.h * s);
+      if (w < maskBox.width || h < maskBox.height) continue;
+      if (!best || w * h < best.area) best = { label: r.label, w, h, area: w * h };
+    }
+    return best;
+  };
+  const best = pick(maskBox.width + 2 * padX, maskBox.height + 2 * padY) ?? pick(maskBox.width, maskBox.height) ?? largest();
   if (!best) throw new Error("Mask does not fit in any supported aspect ratio inside the image");
 
   const place = (start: number, size: number, maskStart: number, maskSize: number, limit: number) => {

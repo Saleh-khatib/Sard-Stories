@@ -21,6 +21,7 @@ export async function findHeads(settings: MaskingSettings, png: Buffer, fetchImp
   form.set("min_width_pct", String(settings.headMinWidthPct));
   form.set("face_point_y", String(settings.headFacePointY));
   form.set("contain_max", String(settings.headContainMax));
+  form.set("pad_scales", settings.headPadScale > 1 ? `1,${settings.headPadScale}` : "1");
   const res = await fetchImpl(`${settings.sidecarUrl}/heads`, { method: "POST", body: form });
   if (!res.ok) throw new Error(`Sidecar /heads failed: ${res.status}`);
   const raw = (await res.json()) as Raw;

@@ -63,3 +63,8 @@ function prune(reg: Registry) {
   const finished = [...reg.values()].filter((j) => j.state !== "running").sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   for (const j of finished.slice(KEEP_FINISHED)) reg.delete(j.id);
 }
+
+/** Whether a job of one of these kinds is running for any story (the masking service answers slowly while it works). */
+export function anyRunning(kinds: JobKind[], reg: Registry = registry()): boolean {
+  return [...reg.values()].some((j) => j.state === "running" && kinds.includes(j.kind));
+}

@@ -37,6 +37,16 @@ describe("snapBox", () => {
     }
   });
 
+  it("fits a close-up head that runs the full height of a picture whose height is no multiple of a ratio", () => {
+    // Christmas: 2869 × 1291 spreads, Santa's and Dana's heads reach the top and the bottom.
+    const box = snapBox({ left: 300, top: 0, width: 1500, height: 1291 }, 2869, 1291, 15);
+    expect(box).toMatchObject({ top: 0, height: 1291, ratio: "5:4", width: 1613 });
+    expect(box.left).toBeLessThanOrEqual(300);
+    expect(box.left + box.width).toBeGreaterThanOrEqual(1800);
+    // Within a pixel of the ratio.
+    expect(Math.abs(box.width - (box.height * 5) / 4)).toBeLessThan(1);
+  });
+
   it("works on a mask at the image corner", () => {
     const box = snapBox({ left: 0, top: 0, width: 100, height: 140 }, 800, 600, 15);
     expect(box.left).toBe(0);

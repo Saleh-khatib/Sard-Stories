@@ -19,6 +19,10 @@ describe("sidecar client", () => {
     expect(seen?.get("score_min")).toBe("0.4");
     expect(seen?.get("face_point_y")).toBe("0.65");
     expect(seen?.get("contain_max")).toBe("0.7");
+    // Close-up heads: the page is also looked at zoomed out, three times smaller in the frame; 1 turns that off.
+    expect(seen?.get("pad_scales")).toBe("1,3");
+    await findHeads(MaskingSchema.parse({ headPadScale: 1 }), Buffer.from("x"), fake);
+    expect(seen?.get("pad_scales")).toBe("1");
     expect(out.heads).toHaveLength(1); // the entry without a mask is skipped
     const grown = out.heads[0]!.mask.reduce((a, v) => a + v, 0);
     expect(grown).toBeGreaterThan(100); // original 10x10 grew by ~2px
