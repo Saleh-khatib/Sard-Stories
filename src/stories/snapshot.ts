@@ -36,7 +36,7 @@ export async function buildWorkingSnapshot(db: Db, storyId: string, maskThreshol
     zones: [],
     texts: texts
       .sort((a, b) => (pages.find((p) => p.id === a.pageId)?.number ?? 0) - (pages.find((p) => p.id === b.pageId)?.number ?? 0) || a.sortOrder - b.sortOrder)
-      .map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames, box: t.box ?? null })),
+      .map((t) => ({ id: t.id, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames, box: t.box ?? null, look: t.look ?? null })),
   };
   for (const z of zones) {
     const scene = working.find((s) => s.id === z.sceneId)!;

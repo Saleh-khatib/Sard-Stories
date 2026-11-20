@@ -80,7 +80,7 @@ describe("text placed on the page", () => {
     const [p] = await pages();
     const t = await saveText(ctx, id, { pageId: p!.id, style: "Narration", text: "{hero} ran home." });
     expect(await placeText(ctx, id, t.id, { x: 20.4, y: 20, w: 100, h: 50 })).toEqual({ x: 20, y: 20, w: 100, h: 50 });
-    expect((await previewPages(db, id, null)).texts).toEqual([{ id: t.id, pageId: p!.id, style: "Narration", text: "{hero} ran home.", textAr: null, box: { x: 20, y: 20, w: 100, h: 50 } }]);
+    expect((await previewPages(db, id, null)).texts).toEqual([{ id: t.id, pageId: p!.id, style: "Narration", text: "{hero} ran home.", textAr: null, box: { x: 20, y: 20, w: 100, h: 50 }, look: null }]);
     // Saving the words keeps the box.
     await saveText(ctx, id, { id: t.id, pageId: p!.id, style: "Narration", text: "{hero} ran." });
     await setNoCharacters(ctx, id, p!.id, true);

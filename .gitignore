@@ -30,3 +30,6 @@ storage/fonts/
 # Display-only image previews and database backups
 storage/previews/
 *.sqlite.*.bak
+
+# Local sample files (story PDFs) for manual checks
+test-data/*.pdf

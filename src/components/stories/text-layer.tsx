@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { TextStyle } from "@/settings/schema";
+import type { TextLook, TextStyle } from "@/settings/schema";
 import type { Box } from "@/stories/book";
 import { previewGender } from "@/stories/characters";
 import { canvasMeasure, type Measure } from "@/stories/text-fit";
-import { fitStyled, glowShadow, styleOf, type StyledFit } from "@/stories/text-style";
+import { fitStyled, glowShadow, lookOf, type StyledFit } from "@/stories/text-style";
 import { renderTokens, type SlotValue } from "@/stories/tokens";
 
 /**
@@ -31,7 +31,7 @@ export function loadFont(file: string): Promise<void> {
 export type StyledText = StyledFit & { style: TextStyle; family: string };
 export type TextKit = {
   /** `perMm` is box units per printed millimetre, or null when the book has no page size yet. */
-  fit: (words: string, box: { w: number; h: number }, styleName: string, perMm: number | null) => StyledText;
+  fit: (words: string, box: { w: number; h: number }, block: { style: string; look?: TextLook | null }, perMm: number | null) => StyledText;
   measure: (style: TextStyle) => Measure;
 };
 
@@ -41,7 +41,8 @@ export type TextKit = {
  */
 export function useTextKit(styles: TextStyle[] | undefined): TextKit | null {
   const [ready, setReady] = useState(0);
-  const files = useMemo(() => [...new Set((styles ?? []).map((s) => s.font).filter((f): f is string => !!f))], [styles]);
+  const [extra, setExtra] = useState<string[]>([]);
+  const files = useMemo(() => [...new Set([...(styles ?? []).map((s) => s.font), ...extra].filter((f): f is string => !!f))], [styles, extra]);
   useEffect(() => {
     let live = true;
     const bump = () => { if (live) setReady((n) => n + 1); };
@@ -64,8 +65,10 @@ export function useTextKit(styles: TextStyle[] | undefined): TextKit | null {
     };
     return {
       measure,
-      fit: (words, box, name, perMm) => {
-        const style = styleOf(styles, name);
+      fit: (words, box, block, perMm) => {
+        const style = lookOf(styles, block);
+        // A text's own font (from a designer's PDF) loads the first time it is set.
+        if (style.font && !loaded.has(style.font) && !loading.has(style.font)) queueMicrotask(() => setExtra((l) => (l.includes(style.font!) ? l : [...l, style.font!])));
         return { ...fitStyled(words, box, style, measure(style), perMm), style, family: familyOf(style) };
       },
     };
@@ -88,7 +91,7 @@ const justify = { left: "items-start", center: "items-center", right: "items-end
  * per printed millimetre (null with no page size).
  */
 export function TextLayer({ texts, scale, perMm, slots, rtl, styles }: {
-  texts: { id: string; style: string; text: string; textAr: string | null; box: Box | null }[];
+  texts: { id: string; style: string; text: string; textAr: string | null; box: Box | null; look?: TextLook | null }[];
   scale: number; perMm: number | null; slots: Record<string, SlotValue>; rtl: boolean; styles: TextStyle[] | undefined;
 }) {
   const kit = useTextKit(styles);
@@ -100,7 +103,7 @@ export function TextLayer({ texts, scale, perMm, slots, rtl, styles }: {
         const w = wordsOf(t, rtl);
         const box = { w: b.w * scale, h: b.h * scale };
         const shownPerMm = perMm == null ? null : perMm * scale;
-        const f = kit.fit(renderTokens(w.words, slots), box, t.style, shownPerMm);
+        const f = kit.fit(renderTokens(w.words, slots), box, t, shownPerMm);
         return (
           <div key={t.id} dir={w.rtl ? "rtl" : undefined} lang={w.rtl ? "ar" : undefined} aria-hidden
             className={`pointer-events-none absolute flex flex-col justify-center ${justify[f.style.align]}`}

@@ -1,12 +1,12 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
-import { StoriesSchema, type TextStyle } from "../settings/schema";
+import { StoriesSchema, type TextLook, type TextStyle } from "../settings/schema";
 import { brokenSpreads, fitLayout, middleOf, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
 import { StorySettingsSchema } from "./schema";
 import { longestNameFor, personaliseOf, previewGender } from "./characters";
 import type { Measure } from "./text-fit";
-import { fitStyled, pxPerMm, styleOf } from "./text-style";
+import { fitStyled, lookOf, pxPerMm } from "./text-style";
 import { findNames, renderTokens, tokenProblems, usesSlot, type Gender, type SlotValue } from "./tokens";
 
 /**
@@ -164,12 +164,14 @@ const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1)
  * how many letters of a name still fit, so the box, the words or a name limit can be changed.
  */
 async function fitWarnings(
-  texts: { pageId: string | null; style: string; text: string; textAr: string | null; box: { x: number; y: number; w: number; h: number } | null }[],
+  texts: { pageId: string | null; style: string; text: string; textAr: string | null; box: { x: number; y: number; w: number; h: number } | null; look?: TextLook | null }[],
   pages: { id: string; number: number; width: number; layout: Layout }[],
   people: Person[], size: { widthMm: number; heightMm: number }, check: TextCheck, longestName: string,
 ): Promise<string[]> {
   const out: string[] = [];
   const noFont = new Set<string>(), unknown = new Set<string>();
+  // Fonts named by a designer's PDF that are not uploaded yet, and how many texts use each.
+  const toUpload = new Map<string, number>();
   const fonts = new Map<string, Awaited<ReturnType<TextCheck["fonts"]>>>();
   const metricsOf = async (file: string) => { if (!fonts.has(file)) fonts.set(file, await check.fonts(file)); return fonts.get(file)!; };
   const drawn: Record<string, SlotValue> = Object.fromEntries(people.map((c) => [c.tag, { name: c.name, gender: previewGender(c) }]));
@@ -181,11 +183,12 @@ async function fitWarnings(
   for (const t of texts) {
     const p = pages.find((x) => x.id === t.pageId);
     if (!p || !t.box) continue;
-    const style = styleOf(check.styles, t.style);
+    const style = lookOf(check.styles, t);
     if (!check.styles.some((s) => s.name === t.style)) unknown.add(t.style);
+    if (!style.font && t.look?.fontName) { toUpload.set(t.look.fontName, (toUpload.get(t.look.fontName) ?? 0) + 1); continue; }
     if (!style.font) { noFont.add(style.name); continue; }
     const font = await metricsOf(style.font);
-    if (!font) { out.push(`The font file of the text style “${style.name}” is missing. Upload it again in Settings, Text styles.`); noFont.add(style.name); continue; }
+    if (!font) { out.push(t.look?.font ? `The font file for ${t.look.fontName ?? "a text"} from the designer's PDF is missing. Upload it again in Settings, Text styles.` : `The font file of the text style “${style.name}” is missing. Upload it again in Settings, Text styles.`); noFont.add(style.name); continue; }
     const perMm = pxPerMm(p, size);
     for (const words of [t.text, t.textAr ?? ""].filter((w) => w.trim())) {
       const gone = font.missing(renderTokens(words, drawn));
@@ -206,6 +209,7 @@ async function fitWarnings(
       out.push(`${placeOf(p)}: with a ${longestName.length}-letter name (${longestName}) the text “${quote(words)}” does not fit its box, even at ${style.minShrinkPct}% of ${style.name}'s size. ${lo ? `Names up to ${lo} letters fit: make the box bigger or the text shorter, or give ${list(longer.map((c) => c.name))} a name limit of ${lo}.` : "Make the box bigger or the text shorter."}`);
     }
   }
+  for (const [name, n] of toUpload) out.push(`The font ${name} from the designer's PDF is not uploaded yet, so ${n === 1 ? "its text is" : `its ${n} texts are`} set in the app's sans and not checked against ${n === 1 ? "its box" : "their boxes"}. Upload the font file in Settings, Text styles.`);
   for (const n of unknown) out.push(`The text style “${n}” is no longer in Settings, so its text is set as “${check.styles[0]!.name}”. Pick a style for it again.`);
   if (noFont.size) out.push(`${noFont.size === 1 ? "The text style" : "The text styles"} ${list([...noFont].map((n) => `“${n}”`))} ${noFont.size === 1 ? "has" : "have"} no font file yet, so ${noFont.size === 1 ? "its" : "their"} text is not checked against its box. Choose a font in Settings, Text styles.`);
   return out;

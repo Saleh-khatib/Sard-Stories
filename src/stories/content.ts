@@ -9,6 +9,7 @@ import { STORAGE_ROOT } from "../orders/service";
 import { ValidationError, scenesRoot } from "../server/scenes";
 import { clampBox, cropToShape, cutBox, fitLayout, guessPageSize, parsePageSize, scaleBox, storyPageSize, type Box, type Layout, type PageSize } from "./book";
 import { StorySettingsSchema } from "./schema";
+import { TextLookSchema, type TextLook } from "../settings/schema";
 import { touchDraft, type Ctx } from "./versions";
 
 /**
@@ -263,7 +264,7 @@ export async function listTexts(db: Db, storyId: string): Promise<TextBlock[]> {
 }
 
 /** Add a text block, or change one (with its id). */
-export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: Box | null }): Promise<TextBlock> {
+export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: Box | null; look?: TextLook | null }): Promise<TextBlock> {
   const pg = await page(ctx.db, storyId, t.pageId);
   if (!t.style.trim()) throw new ValidationError("Choose a text style", 400);
   const existing = t.id ? (await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, t.id), eq(storyTexts.storyId, storyId))).limit(1))[0] : undefined;
@@ -271,7 +272,8 @@ export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; page
   const onPage = await ctx.db.select({ id: storyTexts.id }).from(storyTexts).where(eq(storyTexts.pageId, t.pageId));
   const row = { storyId, pageId: t.pageId, style: t.style.trim(), text: t.text, textAr: t.textAr?.trim() ? t.textAr : null, sortOrder: existing?.sortOrder ?? onPage.length,
     plainNames: t.plainNames === undefined ? existing?.plainNames ?? [] : [...new Set(t.plainNames.map((n) => n.trim()).filter(Boolean))],
-    box: t.box === undefined ? existing?.box ?? null : t.box && clampBox(t.box, pg.width, pg.height) };
+    box: t.box === undefined ? existing?.box ?? null : t.box && clampBox(t.box, pg.width, pg.height),
+    look: t.look === undefined ? existing?.look ?? null : t.look && TextLookSchema.parse(t.look) };
   const id = existing?.id ?? `text-${rid()}`;
   await ctx.db.insert(storyTexts).values({ id, ...row }).onConflictDoUpdate({ target: storyTexts.id, set: row });
   await touchDraft(ctx.db, storyId, ctx.actor);
@@ -292,6 +294,22 @@ export async function placeText(ctx: Ctx, storyId: string, id: string, box: Box 
 export async function deleteText(ctx: Ctx, storyId: string, id: string) {
   await ctx.db.delete(storyTexts).where(and(eq(storyTexts.id, id), eq(storyTexts.storyId, storyId)));
   await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/**
+ * Texts from a designer's PDF whose font was not uploaded yet take the uploaded file with the same PostScript
+ * name. Returns how many texts now have their font.
+ */
+export async function linkTextFonts(db: Db, fonts: { file: string; postscript: string | null }[]): Promise<number> {
+  const byName = new Map(fonts.filter((f) => f.postscript).map((f) => [f.postscript!, f.file]));
+  let n = 0;
+  for (const t of await db.select({ id: storyTexts.id, look: storyTexts.look }).from(storyTexts)) {
+    const file = t.look?.fontName && !t.look.font ? byName.get(t.look.fontName) : undefined;
+    if (!file) continue;
+    await db.update(storyTexts).set({ look: { ...t.look!, font: file } }).where(eq(storyTexts.id, t.id));
+    n++;
+  }
+  return n;
 }
 
 /** Text blocks for these pages (used when pages go away). */

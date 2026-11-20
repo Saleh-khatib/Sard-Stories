@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AGE_STAGES, INSTANCE_KINDS, VIEWS } from "../db/enums";
+import { TextLookSchema } from "../settings/schema";
 
 /**
  * A story version as data: settings, pages, characters and zones (the masked areas the app may change).
@@ -61,7 +62,9 @@ export const SnapshotSchema = z.object({
     /** Character names confirmed as plain words in this block, not the character. */
     plainNames: z.array(z.string()).default([]),
     /** Where the text sits, in pixels of the page's picture. Null until placed. */
-    box: RectSchema.nullable().default(null) })).default([]),
+    box: RectSchema.nullable().default(null),
+    /** The text's own look from a designer's PDF, over its style. */
+    look: TextLookSchema.nullable().default(null) })).default([]),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 

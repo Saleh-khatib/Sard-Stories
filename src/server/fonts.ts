@@ -17,7 +17,8 @@ export const fontsRoot = (root = STORAGE_ROOT) => join(root, "fonts");
 /** The path the file route serves a font from. */
 export const fontUrlPath = (file: string) => `storage/fonts/${file}`;
 
-export type FontInfo = { file: string; family: string; style: string; fileName: string };
+/** `postscript` is the font's PostScript name, the name a PDF gives it ("FuturaLTPro-Book"). */
+export type FontInfo = { file: string; family: string; style: string; fileName: string; postscript: string | null };
 type Meta = { fileName: string };
 
 const FILE = /^[0-9a-f]{16}\.(ttf|otf)$/;
@@ -30,7 +31,7 @@ function open(buf: Buffer): fontkit.Font {
   return f;
 }
 
-const infoOf = (file: string, f: fontkit.Font, fileName: string): FontInfo => ({ file, family: f.familyName || fileName, style: f.subfamilyName || "Regular", fileName });
+const infoOf = (file: string, f: fontkit.Font, fileName: string): FontInfo => ({ file, family: f.familyName || fileName, style: f.subfamilyName || "Regular", fileName, postscript: f.postscriptName || null });
 
 /** Checks the file is a single TTF or OTF font, then keeps it. Uploading the same file twice keeps one copy. */
 export async function saveFont(fileName: string, data: Buffer, root?: string): Promise<FontInfo> {

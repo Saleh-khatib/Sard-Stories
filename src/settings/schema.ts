@@ -206,6 +206,14 @@ export const StoriesSchema = z.object({
   longestName: z.string().min(1).default("Christopherson"),
   /** Text boxes keep this far from the trim and from the fold of a spread. */
   textSafeMm: z.number().min(0).default(10),
+  /** Art below this resolution at print size is flagged (pixels per inch). */
+  printDpi: z.number().int().min(72).max(1200).default(300),
+  /** Importing a designer's PDF: lines whose edges or baselines are this close (points) line up. */
+  importMatchPt: z.number().min(0.1).max(20).default(1.5),
+  /** Importing a designer's PDF: paragraphs closer than this many lines, in the same look, join one text box. */
+  importBoxGapLines: z.number().min(1).max(10).default(3),
+  /** Importing a designer's PDF: a sheet with no pictures (shapes and colour only) is drawn at this resolution. */
+  importVectorDpi: z.number().int().min(72).max(1200).default(300),
 });
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -227,6 +235,16 @@ export const TextStyleSchema = z.object({
   minShrinkPct: z.number().int().min(30).max(100).default(80),
 });
 export type TextStyle = z.infer<typeof TextStyleSchema>;
+
+/**
+ * A text's own look, kept from a designer's PDF. It replaces its style's font, size, colour, glow, alignment and
+ * line height; the style still says how far the text may shrink to fit.
+ */
+export const TextLookSchema = TextStyleSchema.pick({ font: true, sizePt: true, color: true, glowPt: true, glowColor: true, align: true, lineHeight: true }).extend({
+  /** The PDF's font (its PostScript name), so the right file is found once it is uploaded. */
+  fontName: z.string().trim().max(200).nullable().default(null),
+});
+export type TextLook = z.infer<typeof TextLookSchema>;
 
 const style = (name: string, more: Partial<TextStyle> = {}) => TextStyleSchema.parse({ name, ...more });
 

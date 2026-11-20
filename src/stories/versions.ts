@@ -240,7 +240,7 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     }
   }
   for (const [i, t] of snap.texts.entries()) {
-    await db.insert(storyTexts).values({ id: t.id, storyId, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames, box: t.box, sortOrder: i });
+    await db.insert(storyTexts).values({ id: t.id, storyId, pageId: t.pageId, style: t.style, text: t.text, textAr: t.textAr, plainNames: t.plainNames, box: t.box, look: t.look, sortOrder: i });
   }
   await db.update(stories).set({ name: snap.name, settings: snap.settings, updatedAt: now() }).where(eq(stories.id, storyId));
 }

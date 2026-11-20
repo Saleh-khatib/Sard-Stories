@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { storyCtx, storyError } from "@/server/story-http";
 import { ValidationError } from "@/server/scenes";
+import { TextLookSchema, type TextLook } from "@/settings/schema";
 import { deleteText, listTexts, placeText, saveText } from "@/stories/content";
 
 export const runtime = "nodejs";
@@ -19,6 +20,14 @@ function boxOf(b: unknown): { x: number; y: number; w: number; h: number } | nul
   return box;
 }
 
+/** A text's own look, null to set it in its style, undefined to leave it. */
+function lookOf(l: unknown): TextLook | null | undefined {
+  if (l === undefined || l === null) return l;
+  const r = TextLookSchema.safeParse(l);
+  if (!r.success) throw new ValidationError("A text look needs a font name, size, colour, glow, alignment and line height", 400);
+  return r.data;
+}
+
 export async function GET(_req: Request, { params }: P) {
   try {
     return NextResponse.json({ texts: await listTexts((await storyCtx()).db, (await params).id) });
@@ -27,11 +36,11 @@ export async function GET(_req: Request, { params }: P) {
   }
 }
 
-/** Add or change a text block: { id?, pageId, style, text, textAr?, plainNames?, box? }. */
+/** Add or change a text block: { id?, pageId, style, text, textAr?, plainNames?, box?, look? } (look null sets it in its style). */
 export async function POST(req: Request, { params }: P) {
   try {
-    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null };
-    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr, plainNames: Array.isArray(body.plainNames) ? body.plainNames.map(String) : undefined, box: boxOf(body.box) }) });
+    const body = (await req.json()) as { id?: string; pageId?: string; style?: string; text?: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null; look?: unknown };
+    return NextResponse.json({ text: await saveText(await storyCtx(), (await params).id, { id: body.id, pageId: body.pageId ?? "", style: body.style ?? "", text: body.text ?? "", textAr: body.textAr, plainNames: Array.isArray(body.plainNames) ? body.plainNames.map(String) : undefined, box: boxOf(body.box), look: lookOf(body.look) }) });
   } catch (e) {
     return storyError(e);
   }

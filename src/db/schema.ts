@@ -1,6 +1,7 @@
 import { integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import type { AgeStage, InstanceKind, View } from "./enums";
+import type { TextLook } from "../settings/schema";
 
 export { AGE_STAGES, INSTANCE_KINDS, VIEWS, type AgeStage, type InstanceKind, type View } from "./enums";
 
@@ -170,6 +171,8 @@ export const storyTexts = sqliteTable("story_texts", {
   plainNames: text("plain_names", { mode: "json" }).$type<string[]>().notNull().default([]),
   /** Where the text sits, in pixels of the page's picture (a spread's box is on the whole spread). Null until placed. */
   box: text("box", { mode: "json" }).$type<{ x: number; y: number; w: number; h: number }>(),
+  /** The text's own look from a designer's PDF (font, size, colour, glow…), over its style. Null uses the style. */
+  look: text("look", { mode: "json" }).$type<TextLook>(),
 });
 
 /** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */

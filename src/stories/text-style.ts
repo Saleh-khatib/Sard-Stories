@@ -1,4 +1,4 @@
-import type { TextStyle } from "../settings/schema";
+import type { TextLook, TextStyle } from "../settings/schema";
 import { pxPerMm } from "./book";
 import { fitText, type Fit, type Measure } from "./text-fit";
 
@@ -15,6 +15,17 @@ export { pxPerMm };
 
 /** A text's style by its name; a name no longer in Settings falls back to the first style. */
 export const styleOf = (styles: TextStyle[], name: string): TextStyle => styles.find((s) => s.name === name) ?? styles[0]!;
+
+/**
+ * How a text is set: its style, with its own look over it when it came from a designer's PDF. A look whose font
+ * file is not uploaded yet sets the text in the app's sans (and the publish check says which font to upload).
+ */
+export function lookOf(styles: TextStyle[], t: { style: string; look?: TextLook | null }): TextStyle {
+  const s = styleOf(styles, t.style);
+  if (!t.look) return s;
+  const { fontName, font, ...rest } = t.look;
+  return { ...s, ...rest, font: font ?? (fontName ? null : s.font) };
+}
 
 /** A style's point size in picture pixels. */
 export const styleSizePx = (style: Pick<TextStyle, "sizePt">, perMm: number) => style.sizePt * MM_PER_PT * perMm;

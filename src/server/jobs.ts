@@ -7,7 +7,7 @@ import { ValidationError } from "./scenes";
  * Jobs live in memory: a server restart forgets them, and the work they finished is already in the database.
  */
 
-export type JobKind = "detect" | "tune";
+export type JobKind = "detect" | "tune" | "import";
 export type JobState = "running" | "done" | "error";
 export interface JobRec {
   id: string;
@@ -37,7 +37,7 @@ export function registry(): Registry {
 
 export function startJob(kind: JobKind, storyId: string, run: (progress: Progress) => Promise<unknown>, reg: Registry = registry()): JobRec {
   const busy = [...reg.values()].find((j) => j.storyId === storyId && j.state === "running");
-  if (busy) throw new ValidationError(`This story is already busy (${busy.kind === "detect" ? "detecting heads" : "tuning"}). Wait for it to finish.`, 409);
+  if (busy) throw new ValidationError(`This story is already busy (${({ detect: "detecting heads", tune: "tuning", import: "importing a PDF" } as const)[busy.kind]}). Wait for it to finish.`, 409);
   const job: JobRec = { id: `job-${randomBytes(6).toString("hex")}`, kind, storyId, state: "running", done: 0, total: 0, label: "Starting", result: null, error: null, startedAt: new Date().toISOString(), endedAt: null };
   reg.set(job.id, job);
   const progress: Progress = (done, total, label) => { job.done = done; job.total = total; if (label) job.label = label; };

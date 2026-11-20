@@ -29,6 +29,11 @@ export default function SettingsPage() {
   const [draft, setDraft] = useState<M1Settings | null>(null);
   const [defaults, setDefaults] = useState<M1Settings | null>(null);
   const [tab, setTab] = useState<SettingsTab>("connection");
+  // Other screens link to a tab (?tab=text from a PDF import that needs fonts).
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && (SETTINGS_TABS as readonly string[]).includes(t)) setTab(t as SettingsTab);
+  }, []);
   const [query, setQuery] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);

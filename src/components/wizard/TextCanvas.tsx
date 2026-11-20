@@ -4,6 +4,7 @@ import type Konva from "konva";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from "react-konva";
 import { readToken } from "@/lib/colors";
+import type { TextLook } from "@/settings/schema";
 import type { Box } from "@/stories/book";
 import { MM_PER_PT } from "@/stories/text-style";
 import type { TextKit } from "../stories/text-layer";
@@ -14,6 +15,8 @@ export type CanvasBlock = {
   words: string;
   /** The text style's name. */
   style: string;
+  /** The text's own look from a designer's PDF, over its style. */
+  look?: TextLook | null;
   rtl: boolean;
   box: Box | null;
   /** Too close to the trim or the fold, across the fold, or not fitting its box. */
@@ -127,7 +130,7 @@ export default function TextCanvas({ url, width, height, middle, safe, blocks, s
             {blocks.filter((b) => b.box).map((b) => {
               const x = b.box!.x * scale, y = b.box!.y * scale, w = b.box!.w * scale, h = b.box!.h * scale;
               const shownPerMm = perMm == null ? null : perMm * scale;
-              const fit = kit.fit(b.words, { w, h }, b.style, shownPerMm);
+              const fit = kit.fit(b.words, { w, h }, b, shownPerMm);
               const st = fit.style;
               const glow = !st.glowPt ? 0 : shownPerMm == null ? (fit.size * st.glowPt) / st.sizePt : st.glowPt * MM_PER_PT * shownPerMm;
               return (

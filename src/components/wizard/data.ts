@@ -57,7 +57,7 @@ export function useWizardActions(id: string | null) {
     cropPage: m((pageId: string) => api<{ width: number; height: number; keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "crop" }))),
     noCharacters: m(({ pageId, value }: { pageId: string; value: boolean }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { noCharacters: value }))),
     character: m(({ castId, body }: { castId: string; body: CharacterPatch }) => api(`/api/stories/${id}/cast/${castId}`, send("PATCH", body))),
-    saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
+    saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null; look?: null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
     placeText: m(({ textId, box }: { textId: string; box: { x: number; y: number; w: number; h: number } | null }) => api(`/api/stories/${id}/texts`, send("PATCH", { textId, box }))),
     deleteText: m((textId: string) => api(`/api/stories/${id}/texts?textId=${encodeURIComponent(textId)}`, { method: "DELETE" })),
     publish: m((note: string) => api<{ version: number }>(`/api/stories/${id}/publish`, send("POST", { note: note.trim() || undefined }))),

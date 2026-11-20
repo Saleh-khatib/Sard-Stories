@@ -19,7 +19,7 @@ import { CharactersCard, PreviewBar, slotsOf, usePreview } from "./TextCharacter
 import type { StepProps } from "./Wizard";
 
 type Block = DraftView["texts"][number];
-type Saved = { id: string; pageId: string; style: string; text: string; textAr: string | null; plainNames?: string[] };
+type Saved = { id: string; pageId: string; style: string; text: string; textAr: string | null; plainNames?: string[]; look?: null };
 type Rules = { tags: string[]; ages: Record<string, string>; allowed: Record<string, Gender[]> };
 
 /**
@@ -75,7 +75,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
           const placed = blocks.filter((b) => b.box).length;
           const off = blocks.some((b) => { if (!b.box) return false; const w = textPlacement(b.box, p, size, safeMm); return w.crossesFold || !!w.outsideSafe; });
           // With the preview's names, in the style's font at the book's size.
-          const overflow = !!kit && blocks.some((b) => b.box && kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box, b.style, size ? pxPerMm(p, size) : null).overflow);
+          const overflow = !!kit && blocks.some((b) => b.box && kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box, b, size ? pxPerMm(p, size) : null).overflow);
           const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
           // Named by the book pages it prints on: with a cover first, picture 2 is pages 1 and 2.
           const where = p.layout === "cover" ? "the cover" : onBook.length > 1 ? `pages ${onBook.join("–")}` : onBook.length ? `page ${onBook[0]}` : `picture ${p.number}`;
@@ -195,6 +195,16 @@ function TextBlockEditor({ block, styles, characters, rules, slots, onSave, onDe
           <span className="flex gap-1" role="alert"><Button size="sm" variant="danger" onClick={onDelete}>Delete</Button><Button size="sm" variant="ghost" onClick={() => setArmed(false)}>Keep</Button></span>
         ) : <IconButton icon={Trash2} label="Delete this text" onClick={() => setArmed(true)} className="hover:!text-bad" />}
       </div>
+      {block.look && (
+        // The look kept from the designer's PDF: it sets this text instead of its style (the style still says how far it may shrink).
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-mute">
+          <span className="size-3 shrink-0 rounded-full border border-line" style={{ background: block.look.color }} aria-hidden />
+          <span>From the PDF: <span className="font-mono">{block.look.fontName ?? "its font"} · {block.look.sizePt} pt{block.look.glowPt ? ` · glow ${block.look.glowPt} pt` : ""}</span></span>
+          {!block.look.font && <span className="inline-flex items-center gap-1 text-warn"><AlertTriangle className="size-3.5" aria-hidden />Font not uploaded</span>}
+          <button type="button" className="inline-flex min-h-9 items-center gap-1 font-medium text-ink underline-offset-2 hover:underline pointer-coarse:min-h-11"
+            onClick={() => onSave({ id: block.id, pageId: block.pageId, style, text, textAr: textAr || null, look: null })}><Undo2 className="size-3.5" aria-hidden />Use the style instead</button>
+        </p>
+      )}
       <Field label="Text">
         <textarea ref={area} value={text} onFocus={() => { target.current = "text"; touched.current.text = true; }} onChange={(e) => setText(e.target.value)} rows={Math.min(8, Math.max(2, Math.ceil(text.length / 80)))} placeholder={characters[0] ? `{${characters[0].tag}} was a happy {${characters[0].tag}:boy|girl} who loved football.` : "Once upon a time…"} className={cn(fieldCls, "h-auto resize-y py-2 font-normal")} />
       </Field>

@@ -70,7 +70,7 @@ describe("font files", () => {
     const b = await saveFont("copy.ttf", data, root);
     expect(a.file).toMatch(/^[0-9a-f]{16}\.ttf$/);
     expect(b.file).toBe(a.file);
-    expect(await listFonts(root)).toEqual([{ file: a.file, family: "Liberation Sans", style: "Regular", fileName: "Liberation.ttf" }]);
+    expect(await listFonts(root)).toEqual([{ file: a.file, family: "Liberation Sans", style: "Regular", fileName: "Liberation.ttf", postscript: "LiberationSans" }]);
     const m = (await fontMetrics(a.file, root))!;
     // Real widths from the glyphs: a W is wider than three i.
     expect(m.measure("W", 100)).toBeGreaterThan(m.measure("i", 100) * 3);

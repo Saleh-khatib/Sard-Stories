@@ -9,6 +9,7 @@ import { previewUrl } from "../scenes/data";
 import { useCheck } from "../stories/data";
 import { Button, Field, IconButton, Segmented, cn, fieldCls } from "../ui";
 import type { DraftView } from "./data";
+import { PdfImport } from "./PdfImport";
 import type { StepProps } from "./Wizard";
 
 type Pic = DraftView["pages"][number];
@@ -90,6 +91,8 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
           <Button size="sm" variant="secondary" loading={actions.layout.isPending} onClick={() => actions.layout.mutate({ pageId: ordered[0]!.id, layout: "cover" }, { onError: fail })}>Make it the cover</Button>
         </div>
       )}
+
+      {draft && <PdfImport storyId={draft.story.id} pictures={pages.length} texts={draft.texts.length} onDone={() => actions.refresh()} />}
 
       <div
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }}

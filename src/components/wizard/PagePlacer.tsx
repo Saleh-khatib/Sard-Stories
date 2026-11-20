@@ -38,7 +38,7 @@ export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit,
   const safe = [...placement.values()].find((p) => p?.safe)?.safe ?? (size ? textPlacement({ x: 0, y: 0, w: 1, h: 1 }, page, size, safeMm).safe : null);
   const perMm = size ? pxPerMm(page, size) : null;
   // Each placed text set in its style, in picture pixels, with the names the preview reads.
-  const fits = useMemo(() => new Map(kit ? blocks.filter((b) => b.box).map((b) => [b.id, kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box!, b.style, perMm)] as const) : []), [kit, blocks, rtl, slots, perMm]);
+  const fits = useMemo(() => new Map(kit ? blocks.filter((b) => b.box).map((b) => [b.id, kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box!, b, perMm)] as const) : []), [kit, blocks, rtl, slots, perMm]);
   const current = blocks.find((b) => b.id === selected) ?? null;
   const where = current ? placement.get(current.id) : null;
   const bookNo = (half: "left" | "right" | null) => book.find((p) => p.half === half)?.number ?? book[0]?.number;
@@ -69,7 +69,7 @@ export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit,
 
       {kit && (
         <TextCanvas url={previewUrl(page.url, 2000)} width={page.width} height={page.height} middle={middleOf(page, size)} safe={safe}
-          blocks={blocks.map((b) => { const p = placement.get(b.id); const w = wordsOf(b, rtl); return { id: b.id, words: renderTokens(w.words, slots), style: b.style, rtl: w.rtl, box: b.box, bad: (!!p && (p.crossesFold || !!p.outsideSafe)) || !!fits.get(b.id)?.overflow }; })}
+          blocks={blocks.map((b) => { const p = placement.get(b.id); const w = wordsOf(b, rtl); return { id: b.id, words: renderTokens(w.words, slots), style: b.style, look: b.look, rtl: w.rtl, box: b.box, bad: (!!p && (p.crossesFold || !!p.outsideSafe)) || !!fits.get(b.id)?.overflow }; })}
           selected={selected} onSelect={setSelected} onBox={(id, box) => { const b = blocks.find((x) => x.id === id); if (b) onBox(b, box); }}
           kit={kit} perMm={perMm} maxHeight={520} />
       )}
