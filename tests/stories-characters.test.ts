@@ -10,7 +10,7 @@ import { M1SettingsSchema } from "../src/settings/schema";
 import { addCast, removeCast, updateCast } from "../src/server/cast";
 import { saveInstance } from "../src/server/scenes";
 import { openStoryPage } from "../src/server/story-scenes";
-import { longestNameFor, previewGender, textCharacter } from "../src/stories/characters";
+import { longestNameFor, previewGender, renamable, textCharacter } from "../src/stories/characters";
 import { compareVersions } from "../src/stories/compare-server";
 import { addPages, saveText } from "../src/stories/content";
 import { draftView } from "../src/stories/library";
@@ -152,5 +152,17 @@ describe("characters as the text's variables", () => {
     await updateCast(db, pip.id, { allowedGenders: ["boy", "girl"] });
     const c = await compareVersions(ctx, id, 1, "working");
     expect(c.story).toContain("Pip: orders may pick boy → boy or girl");
+  });
+
+  it("does not ask for a token for a character who is never personalised: their name is always as drawn", async () => {
+    const { db, ctx, id, p1 } = await story();
+    await addCast(db, id, { name: "Dana", role: "main" });
+    const santa = await addCast(db, id, { name: "Santa", role: "secondary" });
+    await saveText(ctx, id, { pageId: p1.id, style: "Narration", text: "Santa smiled at {dana}." });
+    const plain = (w: string[]) => w.filter((x) => x.includes("plain words"));
+    expect(plain((await publishCheck(db, id, settings.stories)).warnings)).toEqual(["Santa is written as plain words on page 1, so it will not change with the child. Make it {santa}, or mark it as someone else."]);
+    await updateCast(db, santa.id, { gender: "boy", personalise: "never" });
+    expect(plain((await publishCheck(db, id, settings.stories)).warnings)).toEqual([]);
+    expect(renamable((await draftView(db, id)).characters).map((c) => c.tag)).toEqual(["dana"]);
   });
 });

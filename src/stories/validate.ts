@@ -4,7 +4,7 @@ import { castMembers, headDetections, instances, scenes, stories, storyPages, st
 import { StoriesSchema, type TextLook, type TextStyle } from "../settings/schema";
 import { brokenSpreads, fitLayout, middleOf, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
 import { StorySettingsSchema } from "./schema";
-import { longestNameFor, personaliseOf, previewGender } from "./characters";
+import { longestNameFor, personaliseOf, previewGender, renamable } from "./characters";
 import type { Measure } from "./text-fit";
 import { fitStyled, lookOf, pxPerMm } from "./text-style";
 import { findNames, renderTokens, tokenProblems, usesSlot, type Gender, type SlotValue } from "./tokens";
@@ -133,9 +133,11 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
   if (text && size) warnings.push(...(await fitWarnings(texts, pages, people, size, text, book.longestName ?? StoriesSchema.parse({}).longestName)));
 
   // A character's name left as plain words would not change with the child, unless the author said it is someone else.
+  // A character never personalised keeps their name, so plain words are right for them.
+  const named = renamable(people);
   const plain = new Map<string, Set<number>>();
   for (const t of texts) {
-    for (const h of [...findNames(t.text, people, t.plainNames), ...findNames(t.textAr ?? "", people, t.plainNames)]) {
+    for (const h of [...findNames(t.text, named, t.plainNames), ...findNames(t.textAr ?? "", named, t.plainNames)]) {
       const key = `${h.name}\u0000${h.tag}`;
       if (!plain.has(key)) plain.set(key, new Set());
       plain.get(key)!.add(numberOf(t.pageId) ?? 0);

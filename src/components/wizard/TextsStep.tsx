@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
 import { bookPages, coverFront, storyPageSize, textPlacement } from "@/stories/book";
 import { pxPerMm } from "@/stories/text-style";
-import { textCharacter, type TextCharacter } from "@/stories/characters";
+import { renamable, textCharacter, type TextCharacter } from "@/stories/characters";
 import { findNames, genderedToken, renderTokens, tokenChoices, tokeniseHit, tokenProblems, type Gender, type NameHit, type SlotValue } from "@/stories/tokens";
 import { previewUrl } from "../scenes/data";
 import { Button, Field, IconButton, Kbd, cn, fieldCls } from "../ui";
@@ -51,7 +51,8 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
   };
   const styleNames = styles?.map((s) => s.name) ?? [];
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
-  const plainCount = draft.texts.reduce((n, t) => n + findNames(t.text, characters, t.plainNames).length + findNames(t.textAr ?? "", characters, t.plainNames).length, 0);
+  const named = renamable(characters);
+  const plainCount = draft.texts.reduce((n, t) => n + findNames(t.text, named, t.plainNames).length + findNames(t.textAr ?? "", named, t.plainNames).length, 0);
 
   return (
     <div className="grid gap-6">
@@ -161,7 +162,7 @@ function TextBlockEditor({ block, styles, characters, rules, slots, onSave, onDe
     onSave({ id: block.id, pageId: block.pageId, style: next.style, text: next.text, textAr: next.textAr || null, plainNames: next.plainNames });
   };
   const problems = useMemo(() => [...tokenProblems(text, rules.tags, rules), ...tokenProblems(textAr, rules.tags, rules)], [text, textAr, rules]);
-  const hits = useMemo(() => ({ text: findNames(text, characters, block.plainNames), textAr: findNames(textAr, characters, block.plainNames) }), [text, textAr, characters, block.plainNames]);
+  const hits = useMemo(() => { const named = renamable(characters); return { text: findNames(text, named, block.plainNames), textAr: findNames(textAr, named, block.plainNames) }; }, [text, textAr, characters, block.plainNames]);
 
   const insert = (token: string) => {
     const which = target.current, el = which === "text" ? area.current : areaAr.current;
