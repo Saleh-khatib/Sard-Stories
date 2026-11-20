@@ -4,12 +4,13 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../db/client";
 import { dbRecorder } from "../db/recorder";
-import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
+import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, storyVersions, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
 import { buildAgeSheet } from "../pipeline/agesheet";
 import type { InstanceDef } from "../pipeline/render";
 import { runScene, type SceneOutcome } from "../pipeline/scene";
 import { buildCharacterSheet, type FeatureCard } from "../pipeline/sheet";
 import { limiter, type Schedule } from "../pipeline/studio";
+import { ValidationError } from "../server/scenes";
 import type { M1Settings } from "../settings/schema";
 
 export const STORAGE_ROOT = process.env.STORAGE_ROOT ?? "storage";
@@ -63,7 +64,7 @@ async function orderScenesRows(db: Db, orderId: string) {
 export async function orderCost(db: Db, orderId: string): Promise<number> {
   const renders = await db.select({ c: sceneRenders.costUsd }).from(sceneRenders).where(eq(sceneRenders.orderId, orderId));
   const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
-  const sheetCost = profiles.flatMap((p) => Object.values(p.sheets ?? {})).reduce((a, s) => a + (s?.costUsd ?? 0), 0);
+  const sheetCost = profiles.flatMap((p) => [...Object.values(p.sheets ?? {}), ...(p.sheetHistory ?? [])]).reduce((a, s) => a + (s?.costUsd ?? 0), 0);
   return renders.reduce((a, r) => a + r.c, 0) + sheetCost;
 }
 
@@ -77,74 +78,165 @@ async function refreshOrder(db: Db, orderId: string): Promise<void> {
   await db.update(orders).set({ status, actualCost: await orderCost(db, orderId) }).where(eq(orders.id, orderId));
 }
 
-const sheetPath = (orderId: string, stage: AgeStage, root = STORAGE_ROOT) => join(root, "orders", orderId, "sheets", `${stage}.png`);
+const sheetPath = (orderId: string, tag: string, stage: AgeStage, version: number, root = STORAGE_ROOT) => join(root, "orders", orderId, "sheets", tag, `${stage}-v${version}.png`);
+
+type Profile = typeof childProfiles.$inferSelect;
 
 /**
- * Character sheet and feature card from the photo, then the other age stages the order's scenes need.
- * Sheets start unapproved: the operator gate (M4) flips that. Unattended runs pass `autoApprove`.
+ * Which child each zone becomes: a zone's slot key (a character's tag, or the tag of one of its ages) to the slot key
+ * of the order's child profile. A zone whose character the order does not personalise has no owner and is left as drawn.
  */
-export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M1Settings; orderId: string; autoApprove?: boolean; schedule?: Schedule; root?: string }): Promise<void> {
-  const { db, client, settings, orderId } = a;
-  const schedule = a.schedule ?? limiter(settings.generation.concurrency);
-  const [profile] = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId)).limit(1);
-  if (!profile) throw new Error(`Order ${orderId} has no child profile`);
-  const sceneRows = await orderScenesRows(db, orderId);
-  const inst = sceneRows.length ? await db.select().from(instances).where(inArray(instances.sceneId, sceneRows.map((s) => s.id))) : [];
-  const needed = new Set<AgeStage>(["child", ...inst.filter((i) => i.kind === "character").map((i) => i.ageStage)]);
-  const sheets: Partial<Record<AgeStage, SheetRef>> = { ...profile.sheets };
-  let card = profile.featureCard as FeatureCard | null;
-  const root = a.root ?? STORAGE_ROOT;
-
-  if (!sheets.child) {
-    const photo = await readFile(profile.photoPath);
-    const refs = await Promise.all(sceneRows.slice(0, 2).map((s) => readFile(s.originalPath)));
-    const built = await buildCharacterSheet(client, { data: photo, mimeType: profile.photoPath.endsWith(".png") ? "image/png" : "image/jpeg" }, refs, settings);
-    card = built.featureCard;
-    const p = sheetPath(orderId, "child", root);
-    await mkdir(join(root, "orders", orderId, "sheets"), { recursive: true });
-    await writeFile(p, built.sheet.png);
-    sheets.child = { path: p, approved: !!a.autoApprove, costUsd: built.costUsd };
+export async function slotOwners(db: Db, orderId: string): Promise<Map<string, string>> {
+  const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  const profiles = await db.select({ slotKey: childProfiles.slotKey }).from(childProfiles).where(eq(childProfiles.orderId, orderId));
+  const owners = new Map(profiles.map((p) => [p.slotKey, p.slotKey]));
+  if (order?.storyId && order.storyVersion) {
+    const [v] = await db.select({ snapshot: storyVersions.snapshot }).from(storyVersions)
+      .where(and(eq(storyVersions.storyId, order.storyId), eq(storyVersions.number, order.storyVersion), eq(storyVersions.kind, "published"))).limit(1);
+    const cast = ((v?.snapshot as { characters?: { id: string; parentId: string | null; tag: string }[] } | undefined)?.characters) ?? [];
+    for (const c of cast) {
+      const parent = c.parentId ? cast.find((x) => x.id === c.parentId) : undefined;
+      if (parent && owners.has(parent.tag)) owners.set(c.tag, parent.tag);
+    }
   }
-  if (!card) throw new Error("Feature card missing");
-  const base = await readFile((sheets.child as SheetRef).path);
-  for (const stage of AGE_STAGES) {
-    if (!needed.has(stage) || sheets[stage]) continue;
-    const img = await buildAgeSheet(client, settings, base, card, stage, schedule);
-    const p = sheetPath(orderId, stage, root);
-    await writeFile(p, img.png);
-    sheets[stage] = { path: p, approved: !!a.autoApprove, costUsd: img.costUsd };
-  }
-  await db.update(childProfiles).set({ sheets, featureCard: card as unknown as Record<string, unknown> }).where(eq(childProfiles.id, profile.id));
-  await db.update(orders).set({ status: "running", actualCost: await orderCost(db, orderId) }).where(eq(orders.id, orderId));
+  return owners;
 }
 
-/** Runs one scene of an order: loads its instances, runs the pipeline, stores the result and updates the order. */
+const nextSheetVersion = (p: Profile) => 1 + Math.max(0, ...Object.values(p.sheets ?? {}).map((x) => x?.version ?? 1), ...(p.sheetHistory ?? []).map((h) => h.version));
+
+/** Every profile of the order has every sheet it needs, all approved. */
+async function allApproved(db: Db, orderId: string): Promise<boolean> {
+  const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
+  return profiles.length > 0 && profiles.every((p) => !!p.sheets?.child && Object.values(p.sheets).every((x) => x?.approved));
+}
+
+/**
+ * Character sheets for each child of the order (or the one `tag`): the feature card from the photo (unless the
+ * operator corrected it), the base sheet, then the other age stages that child's zones use. Sheets start unapproved and
+ * the order waits at gate 1; unattended runs pass `autoApprove`. Each regenerate is a new version; nothing is overwritten.
+ */
+export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M1Settings; orderId: string; tag?: string; autoApprove?: boolean; schedule?: Schedule; root?: string }): Promise<void> {
+  const { db, client, settings, orderId } = a;
+  const schedule = a.schedule ?? limiter(settings.generation.concurrency);
+  const root = a.root ?? STORAGE_ROOT;
+  const profiles = (await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId))).filter((p) => !a.tag || p.slotKey === a.tag);
+  if (!profiles.length) throw new Error(`Order ${orderId} has no child profile${a.tag ? ` for {${a.tag}}` : ""}`);
+  await db.update(orders).set({ status: "sheets" }).where(eq(orders.id, orderId));
+  const sceneRows = await orderScenesRows(db, orderId);
+  const inst = sceneRows.length ? await db.select().from(instances).where(inArray(instances.sceneId, sceneRows.map((s) => s.id))) : [];
+  const owners = await slotOwners(db, orderId);
+
+  for (const profile of profiles) {
+    const mine = inst.filter((i) => i.kind === "character" && owners.get(i.slotKey) === profile.slotKey);
+    const needed = new Set<AgeStage>(["child", ...mine.map((i) => i.ageStage)]);
+    const sheets: Partial<Record<AgeStage, SheetRef>> = { ...profile.sheets };
+    let card = profile.featureCard as FeatureCard | null;
+    const version = sheets.child ? (sheets.child.version ?? 1) : nextSheetVersion(profile);
+    await mkdir(join(root, "orders", orderId, "sheets", profile.slotKey), { recursive: true });
+
+    if (!sheets.child) {
+      const photo = await readFile(profile.photoPath);
+      // Style references: the first pages this child appears on, else the order's first pages.
+      const withMe = sceneRows.filter((s) => mine.some((i) => i.sceneId === s.id));
+      const refs = await Promise.all((withMe.length ? withMe : sceneRows).slice(0, 2).map((s) => readFile(s.originalPath)));
+      const built = await buildCharacterSheet(client, { data: photo, mimeType: profile.photoPath.endsWith(".png") ? "image/png" : "image/jpeg" }, refs, settings, card ?? undefined);
+      card = built.featureCard;
+      const p = sheetPath(orderId, profile.slotKey, "child", version, root);
+      await writeFile(p, built.sheet.png);
+      sheets.child = { path: p, approved: !!a.autoApprove, costUsd: built.costUsd, version };
+    }
+    if (!card) throw new Error("Feature card missing");
+    const base = await readFile((sheets.child as SheetRef).path);
+    for (const stage of AGE_STAGES) {
+      if (!needed.has(stage) || sheets[stage]) continue;
+      const img = await buildAgeSheet(client, settings, base, card, stage, schedule);
+      const p = sheetPath(orderId, profile.slotKey, stage, version, root);
+      await writeFile(p, img.png);
+      sheets[stage] = { path: p, approved: !!a.autoApprove, costUsd: img.costUsd, version };
+    }
+    await db.update(childProfiles).set({ sheets, featureCard: card as unknown as Record<string, unknown> }).where(eq(childProfiles.id, profile.id));
+  }
+  await db.update(orders).set({ status: (await allApproved(db, orderId)) ? "running" : "approve", actualCost: await orderCost(db, orderId) }).where(eq(orders.id, orderId));
+}
+
+/** Gate 1: the operator approves one child's sheets. Returns whether every child is now approved (generation may start). */
+export async function approveSheets(db: Db, orderId: string, tag: string): Promise<{ allApproved: boolean }> {
+  const [p] = await db.select().from(childProfiles).where(and(eq(childProfiles.orderId, orderId), eq(childProfiles.slotKey, tag))).limit(1);
+  if (!p) throw new ValidationError(`No child for {${tag}} in this order`, 404);
+  if (!p.sheets?.child) throw new ValidationError("The character sheet is not made yet", 409);
+  const sheets = Object.fromEntries(Object.entries(p.sheets).map(([k, v]) => [k, { ...v!, approved: true }]));
+  await db.update(childProfiles).set({ sheets }).where(eq(childProfiles.id, p.id));
+  const all = await allApproved(db, orderId);
+  if (all) await db.update(orders).set({ status: "running" }).where(eq(orders.id, orderId));
+  return { allApproved: all };
+}
+
+/**
+ * Regenerate one child's sheets: the current ones move to the history (kept, with their cost) and the next version
+ * is made by a sheets job. A corrected feature card is used for it as it is.
+ */
+export async function resetSheets(db: Db, orderId: string, tag: string, card?: FeatureCard): Promise<void> {
+  const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!o) throw new ValidationError("Order not found", 404);
+  if (!["draft", "approve", "error"].includes(o.status)) throw new ValidationError(o.status === "sheets" ? "A sheet is being made: wait for it" : "The pictures are being made from the approved sheets; a sheet can no longer change", 409);
+  const [p] = await db.select().from(childProfiles).where(and(eq(childProfiles.orderId, orderId), eq(childProfiles.slotKey, tag))).limit(1);
+  if (!p) throw new ValidationError(`No child for {${tag}} in this order`, 404);
+  const at = new Date().toISOString();
+  const moved = Object.entries(p.sheets ?? {}).map(([stage, r]) => ({ stage: stage as AgeStage, path: r!.path, costUsd: r!.costUsd, version: r!.version ?? 1, approved: r!.approved, replacedAt: at }));
+  await db.update(childProfiles).set({ sheets: {}, sheetHistory: [...(p.sheetHistory ?? []), ...moved], ...(card ? { featureCard: card as unknown as Record<string, unknown> } : {}) }).where(eq(childProfiles.id, p.id));
+  await db.update(orders).set({ status: "sheets", lastError: null }).where(eq(orders.id, orderId));
+}
+
+/** Before (re)queuing an order's sheets: only a draft (never started) or a failed order may start. */
+export async function startSheets(db: Db, orderId: string): Promise<void> {
+  const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!o) throw new ValidationError("Order not found", 404);
+  if (o.status !== "draft" && o.status !== "error") throw new ValidationError("This order has already started", 409);
+  await db.update(orders).set({ status: "sheets", lastError: null }).where(eq(orders.id, orderId));
+}
+
+/**
+ * Runs one scene of an order: each zone of a personalised character becomes that character's child (their own sheet,
+ * feature card and name); zones of characters the order keeps as drawn are not touched. Stores the result and updates the order.
+ */
 export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; settings: M1Settings; orderId: string; sceneId: string; schedule?: Schedule; root?: string; outDir?: string | null }): Promise<SceneOutcome> {
   const { db, client, settings, orderId, sceneId } = a;
   const root = a.root ?? STORAGE_ROOT;
-  const [profile] = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId)).limit(1);
+  const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
   const [scene] = await db.select().from(scenes).where(eq(scenes.id, sceneId)).limit(1);
-  if (!profile || !scene) throw new Error("Order or scene not found");
-  const sheetRefs = profile.sheets ?? {};
-  if (!sheetRefs.child) throw new Error("Character sheet not built yet");
-  const unapproved = Object.entries(sheetRefs).filter(([, s]) => !s?.approved).map(([k]) => k);
-  if (unapproved.length) throw new Error(`Character sheet not approved (${unapproved.join(", ")}): the operator must approve it before generation`);
-
-  const sheets: Partial<Record<AgeStage, Buffer>> = {};
-  for (const stage of AGE_STAGES) if (sheetRefs[stage]) sheets[stage] = await readFile((sheetRefs[stage] as SheetRef).path);
+  if (!profiles.length || !scene) throw new Error("Order or scene not found");
+  const owners = await slotOwners(db, orderId);
   const rows = await db.select().from(instances).where(and(eq(instances.sceneId, sceneId))).orderBy(instances.sortOrder);
+
+  const people = new Map<string, NonNullable<InstanceDef["person"]>>();
+  for (const tag of new Set(rows.map((r) => owners.get(r.slotKey)).filter((t): t is string => !!t))) {
+    const profile = profiles.find((p) => p.slotKey === tag)!;
+    const refs = profile.sheets ?? {};
+    if (!refs.child) throw new Error(`Character sheet for ${profile.name} not built yet`);
+    const unapproved = Object.entries(refs).filter(([, x]) => !x?.approved).map(([k]) => k);
+    if (unapproved.length) throw new Error(`Character sheet of ${profile.name} not approved (${unapproved.join(", ")}): the operator must approve it before generation`);
+    const sheets: Partial<Record<AgeStage, Buffer>> = {};
+    for (const stage of AGE_STAGES) if (refs[stage]) sheets[stage] = await readFile((refs[stage] as SheetRef).path);
+    people.set(tag, { sheets, featureCard: profile.featureCard as unknown as FeatureCard, child: { name: profile.name, gender: profile.gender, tag } });
+  }
+
   const defs: InstanceDef[] = [];
   const fixedMasks: { id: string; mask: Buffer }[] = [];
   for (const r of rows) {
-    const mask = await readFile(r.maskPath);
-    if (r.kind === "fixed_person") fixedMasks.push({ id: r.id, mask });
-    else defs.push({ id: r.id, kind: r.kind === "art_text" ? "art_text" : "character", view: r.view, ageStage: r.ageStage, mask, originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined });
+    const owner = owners.get(r.slotKey);
+    if (r.kind === "fixed_person") { fixedMasks.push({ id: r.id, mask: await readFile(r.maskPath) }); continue; }
+    if (!owner) continue; // a character this order keeps as drawn
+    defs.push({ id: r.id, kind: r.kind === "art_text" ? "art_text" : "character", view: r.view, ageStage: r.ageStage, mask: await readFile(r.maskPath), originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined, person: people.get(owner) });
   }
 
-  const outcome = await runScene(
-    { client, settings, schedule: a.schedule ?? limiter(settings.generation.concurrency), sheets, featureCard: profile.featureCard as unknown as FeatureCard, child: { name: profile.name, gender: profile.gender }, recorder: dbRecorder(db, orderId), outDir: a.outDir ?? null },
-    { id: sceneId, original: await readFile(scene.originalPath), instances: defs, fixedMasks },
-  );
+  const first = [...people.values()][0];
+  const original = await readFile(scene.originalPath);
+  const outcome: SceneOutcome = first && defs.length
+    ? await runScene(
+      { client, settings, schedule: a.schedule ?? limiter(settings.generation.concurrency), sheets: first.sheets, featureCard: first.featureCard, child: first.child, recorder: dbRecorder(db, orderId), outDir: a.outDir ?? null },
+      { id: sceneId, original, instances: defs, fixedMasks },
+    )
+    : { sceneId, status: "done", image: original, results: [], flagged: [], costUsd: 0, outsideUnionIdentical: true };
 
   const dir = join(root, "orders", orderId, "scenes");
   await mkdir(dir, { recursive: true });

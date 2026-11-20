@@ -4,6 +4,11 @@ import { storyCtx, storyError } from "@/server/story-http";
 import { createStoryOrder, listOrders, type NewOrderPerson } from "@/orders/story-orders";
 import { countHeads } from "@/pipeline/sidecar";
 import type { Gender } from "@/stories/tokens";
+import { eq } from "drizzle-orm";
+import { orders } from "@/db/schema";
+import { startSheets } from "@/orders/service";
+import { enqueueOrder } from "@/queue/render-queue";
+import { withQueue } from "@/server/render-queue";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +24,7 @@ export async function GET() {
 
 /**
  * A new order, as multipart form data: storyId, customerName, customerPhone, customerNotes, people (JSON:
- * [{ tag, keep?, name?, gender? }]) and one file per personalised character, named photo-<tag>.
+ * [{ tag, keep?, name?, gender? }]) and one file per personalised character, named photo-<tag>. Queues the character sheets.
  */
 export async function POST(req: Request) {
   try {
@@ -37,7 +42,18 @@ export async function POST(req: Request) {
       people.push({ tag, keep: r.keep === true, name: typeof r.name === "string" ? r.name : undefined, gender: r.gender === "boy" || r.gender === "girl" ? (r.gender as Gender) : undefined, photo });
     }
     const made = await createStoryOrder(ctx, { storyId: str("storyId"), customer: { name: str("customerName"), phone: str("customerPhone"), notes: str("customerNotes") }, people }, (img) => countHeads(ctx.settings.masking, img));
-    return NextResponse.json({ order: made });
+    // The character sheets start at once; the order then waits at gate 1. Without Redis the order stays a draft and can be started later.
+    let queued = true, queueError: string | null = null;
+    try {
+      await withQueue(ctx.settings.queue.name, (q) => q.getWorkersCount());
+      await startSheets(ctx.db, made.id);
+      await withQueue(ctx.settings.queue.name, (q) => enqueueOrder(q, made.id));
+    } catch (e) {
+      queued = false;
+      queueError = e instanceof Error ? e.message : String(e);
+      await ctx.db.update(orders).set({ status: "draft" }).where(eq(orders.id, made.id));
+    }
+    return NextResponse.json({ order: made, queued, queueError });
   } catch (e) {
     return storyError(e);
   }

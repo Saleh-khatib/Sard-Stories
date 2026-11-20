@@ -54,7 +54,7 @@ export interface VisibleFeatures {
 export const orders = sqliteTable("orders", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
-  status: text("status").$type<"draft" | "running" | "done" | "flagged" | "error">().notNull().default("draft"),
+  status: text("status").$type<OrderStatus>().notNull().default("draft"),
   settingsVersion: integer("settings_version").notNull(),
   estCost: real("est_cost").notNull().default(0),
   actualCost: real("actual_cost").notNull().default(0),
@@ -66,13 +66,22 @@ export const orders = sqliteTable("orders", {
   customerName: text("customer_name"),
   customerPhone: text("customer_phone"),
   customerNotes: text("customer_notes"),
+  /** Why the order stopped (a sheet or page that failed every attempt), shown to the operator. */
+  lastError: text("last_error"),
 });
 
 export interface SheetRef {
   path: string;
   approved: boolean;
   costUsd: number;
+  /** 1 for the first sheet; a regenerate makes the next one, and the earlier ones move to the profile's sheet history. */
+  version?: number;
 }
+export type SheetHistory = { stage: AgeStage; path: string; costUsd: number; version: number; approved: boolean; replacedAt: string }[];
+
+/** draft → sheets (being made) → approve (gate 1: the operator approves each child's sheet) → running → done | flagged | error. */
+export const ORDER_STATUSES = ["draft", "sheets", "approve", "running", "done", "flagged", "error"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
 export const childProfiles = sqliteTable("child_profiles", {
   id: text("id").primaryKey(),
@@ -85,6 +94,8 @@ export const childProfiles = sqliteTable("child_profiles", {
   sheets: text("sheets", { mode: "json" }).$type<Partial<Record<AgeStage, SheetRef>>>().notNull().default({}),
   /** The photo check when the order was made: what was measured and the warnings the operator saw. */
   photoCheck: text("photo_check", { mode: "json" }).$type<PhotoCheck>(),
+  /** Sheets replaced by a regenerate: never deleted (rule 5), and their cost stays in the order's cost. */
+  sheetHistory: text("sheet_history", { mode: "json" }).$type<SheetHistory>().notNull().default([]),
 });
 
 export type PhotoCheck = { width: number; height: number; sharpness: number; faces: number | null; warnings: string[] };

@@ -9,7 +9,7 @@ import { loadSettings, settingsByVersion } from "../settings/load";
 import type { M1Settings } from "../settings/schema";
 
 export type RenderJob =
-  | { kind: "sheets"; orderId: string; autoApprove?: boolean }
+  | { kind: "sheets"; orderId: string; autoApprove?: boolean; tag?: string }
   | { kind: "scene"; orderId: string; sceneId: string };
 
 export const JOB_ATTEMPTS = 2;
@@ -34,8 +34,16 @@ export function createQueue(name: string, connection: ConnectionOptions = redisC
   return new Queue<RenderJob>(name, { connection });
 }
 
-export async function enqueueOrder(queue: Queue<RenderJob>, orderId: string, opts: { autoApprove?: boolean } = {}): Promise<void> {
-  await queue.add("sheets", { kind: "sheets", orderId, autoApprove: opts.autoApprove }, jobOpts);
+/** Make the order's character sheets (or one child's, `tag`). Without autoApprove the order then waits at gate 1. */
+export async function enqueueOrder(queue: Queue<RenderJob>, orderId: string, opts: { autoApprove?: boolean; tag?: string } = {}): Promise<void> {
+  await queue.add("sheets", { kind: "sheets", orderId, autoApprove: opts.autoApprove, tag: opts.tag }, jobOpts);
+}
+
+/** Every page of the order, once its sheets are approved. */
+export async function enqueueScenes(db: Db, queue: Queue<RenderJob>, orderId: string): Promise<number> {
+  const links = await db.select().from(orderScenes).where(eq(orderScenes.orderId, orderId));
+  for (const l of links) await queue.add("scene", { kind: "scene", orderId, sceneId: l.sceneId }, jobOpts);
+  return links.length;
 }
 
 /** The worker: a "sheets" job per order, which then queues one "scene" job per scene. Concurrency comes from Settings. */
@@ -58,9 +66,10 @@ export async function startWorker(deps: WorkerDeps): Promise<{ worker: Worker<Re
       const settings = await settingsFor(data.orderId);
       const client = deps.clientFor(settings);
       if (data.kind === "sheets") {
-        await ensureSheets({ db: deps.db, client, settings, orderId: data.orderId, autoApprove: data.autoApprove, schedule, root: deps.root });
-        const links = await deps.db.select().from(orderScenes).where(eq(orderScenes.orderId, data.orderId));
-        for (const l of links) await queue.add("scene", { kind: "scene", orderId: data.orderId, sceneId: l.sceneId }, jobOpts);
+        await ensureSheets({ db: deps.db, client, settings, orderId: data.orderId, tag: data.tag, autoApprove: data.autoApprove, schedule, root: deps.root });
+        // Approved already (an unattended run): straight on to the pages. Otherwise the order waits at gate 1.
+        const [o] = await deps.db.select().from(orders).where(eq(orders.id, data.orderId)).limit(1);
+        if (o?.status === "running") await enqueueScenes(deps.db, queue, data.orderId);
         return;
       }
       try {
@@ -75,7 +84,7 @@ export async function startWorker(deps: WorkerDeps): Promise<{ worker: Worker<Re
 
   worker.on("failed", async (job, err) => {
     if (job?.data.kind === "sheets" && job.attemptsMade >= JOB_ATTEMPTS) {
-      await deps.db.update(orders).set({ status: "error" }).where(eq(orders.id, job.data.orderId));
+      await deps.db.update(orders).set({ status: "error", lastError: `The character sheet could not be made: ${err.message}` }).where(eq(orders.id, job.data.orderId));
       console.error(`sheets job for ${job.data.orderId} failed: ${err.message}`);
     }
   });

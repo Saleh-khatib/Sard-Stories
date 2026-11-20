@@ -44,8 +44,10 @@ export async function buildCharacterSheet(
   photo: { data: Buffer; mimeType: string },
   styleRefs: Buffer[],
   settings: M1Settings,
+  /** A feature card already read (or corrected by the operator): it is used as it is, and not read again. */
+  known?: FeatureCard,
 ): Promise<CharacterSheet> {
-  const card = await generateJson<FeatureCard>(client, settings, {
+  const card = known ? { value: known, costUsd: 0 } : await generateJson<FeatureCard>(client, settings, {
     model: settings.models.featureCard,
     parts: [imagePart(photo.data, photo.mimeType), { text: settings.prompts.featureCard }],
     schema: FEATURE_SCHEMA,

@@ -62,7 +62,7 @@ export async function runScene(ctx: Omit<InstanceCtx, "original">, scene: SceneD
     else runnable.push(inst);
   }
 
-  const results = await Promise.all(runnable.map((inst) => processInstance({ ...ctx, original: scene.original }, inst)));
+  const results = await Promise.all(runnable.map((inst) => processInstance({ ...ctx, ...inst.person, original: scene.original }, inst)));
 
   let running = scene.original;
   const applied: Uint8Array[] = [];

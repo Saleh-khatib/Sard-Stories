@@ -1,20 +1,13 @@
 "use client";
 
 import { Package, Plus } from "lucide-react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { useOrders } from "@/components/orders/data";
+import { ORDER_STATUS, money } from "@/components/orders/status";
 import { Button, EmptyState, PageHeader, StatusPill, cn } from "@/components/ui";
 
-const STATUS = {
-  draft: { pill: "info", label: "Draft" },
-  running: { pill: "busy", label: "Generating" },
-  flagged: { pill: "warn", label: "Needs a look" },
-  done: { pill: "ok", label: "Ready to review" },
-  error: { pill: "bad", label: "Failed" },
-} as const;
-
-const money = (n: number) => `$${n.toFixed(2)}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 function Orders() {
@@ -44,11 +37,11 @@ function Orders() {
             </thead>
             <tbody className="divide-y divide-line">
               {rows.map((o) => {
-                const s = STATUS[o.status as keyof typeof STATUS] ?? STATUS.draft;
+                const s = ORDER_STATUS[o.status as keyof typeof ORDER_STATUS] ?? ORDER_STATUS.draft;
                 return (
-                  <tr key={o.id} className={cn(o.id === made && "bg-brand/5")}>
+                  <tr key={o.id} className={cn("hover:bg-soft", o.id === made && "bg-brand/5")}>
                     <td className="px-4 py-3">
-                      <p className="font-medium">{o.children.map((c) => c.name).join(", ") || "—"}</p>
+                      <Link href={`/orders/${o.id}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline">{o.children.map((c) => c.name).join(", ") || "—"}</Link>
                       <p className="text-xs text-mute">{o.storyName ?? "A story"}{o.storyVersion ? <span className="font-mono"> v{o.storyVersion}</span> : null}</p>
                     </td>
                     <td className="px-4 py-3">{o.customer ?? <span className="text-mute">—</span>}</td>

@@ -112,7 +112,7 @@ export default function NewOrderPage() {
     ...chosen.flatMap((s) => { const p = people[s.tag]!; return [!p.name.trim() && `${s.name}'s name`, !p.gender && `${s.name}'s gender`, !p.photo && `${s.name}'s photo`]; }),
   ].filter(Boolean) as string[];
 
-  const submit = () => create.mutate({ storyId, customer, people: slots.map((s) => people[s.tag]!).filter(Boolean) }, { onSuccess: (o) => router.push(`/orders?made=${o.id}`) });
+  const submit = () => create.mutate({ storyId, customer, people: slots.map((s) => people[s.tag]!).filter(Boolean) }, { onSuccess: (o) => router.push(`/orders/${o.id}`) });
 
   return (
     <div className="grid gap-6">
@@ -183,7 +183,7 @@ export default function NewOrderPage() {
             {missing.length > 0 && <p className="text-sm text-mute">Still needed: {missing.join(", ")}.</p>}
             {create.error && <p role="alert" className="flex items-start gap-1.5 text-sm font-medium text-bad"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />{create.error.message}</p>}
             <span><Button loading={create.isPending} disabled={missing.length > 0 || chosen.length === 0} onClick={submit}>Create order</Button></span>
-            <p className="text-xs text-mute">Nothing is generated yet. Next, approve each child's character sheet; the pictures are made after that.</p>
+            <p className="text-xs text-mute">Creating the order starts each child's character sheet. You approve the sheets before any page is made.</p>
           </section>
         </>
       )}

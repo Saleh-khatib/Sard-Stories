@@ -49,6 +49,8 @@ export interface InstanceDef {
   mask: Buffer;
   originalWords?: string;
   newWordsTemplate?: string;
+  /** The child this zone becomes, when an order personalises more than one character; otherwise the context's child. */
+  person?: Pick<InstanceCtx, "sheets" | "featureCard" | "child">;
 }
 
 export interface InstanceCtx {
@@ -58,7 +60,8 @@ export interface InstanceCtx {
   original: Buffer;
   sheets: Partial<Record<AgeStage, Buffer>>;
   featureCard: FeatureCard;
-  child: { name: string; gender: string };
+  /** `tag` is the character the child replaces, so art text written with its token ({dana}) reads the child's name too. */
+  child: { name: string; gender: string; tag?: string };
   recorder: Recorder;
   /** When set, raw outputs and composite crops of every candidate are written here for inspection. */
   outDir: string | null;
@@ -88,8 +91,8 @@ export interface InstanceResult {
 
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest("hex").slice(0, 12);
 
-export function expectedWords(inst: InstanceDef, child: { name: string }): string | null {
-  return inst.kind === "art_text" && inst.newWordsTemplate ? expandTemplate(inst.newWordsTemplate, { hero: child.name }) : null;
+export function expectedWords(inst: InstanceDef, child: { name: string; tag?: string }): string | null {
+  return inst.kind === "art_text" && inst.newWordsTemplate ? expandTemplate(inst.newWordsTemplate, { hero: child.name, ...(child.tag ? { [child.tag]: child.name } : {}) }) : null;
 }
 
 function buildPrompt(inst: InstanceDef, ctx: InstanceCtx, expected: string | null, hint: string): string {
