@@ -15,6 +15,7 @@ import { PageFlipper } from "../stories/PageFlipper";
 import { useTextKit, wordsOf } from "../stories/text-layer";
 import { usePreview as useBookPreview } from "../stories/data";
 import { PagePlacer } from "./PagePlacer";
+import { TokenReview } from "./TokenReview";
 import { CharactersCard, PreviewBar, slotsOf, usePreview } from "./TextCharacters";
 import type { StepProps } from "./Wizard";
 
@@ -52,6 +53,11 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
   const styleNames = styles?.map((s) => s.name) ?? [];
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const named = renamable(characters);
+  // Named by the book pages it prints on: with a cover first, picture 2 is pages 1 and 2.
+  const whereOf = (p: DraftView["pages"][number]) => {
+    const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
+    return p.layout === "cover" ? "the cover" : onBook.length > 1 ? `pages ${onBook.join("–")}` : onBook.length ? `page ${onBook[0]}` : `picture ${p.number}`;
+  };
   const plainCount = draft.texts.reduce((n, t) => n + findNames(t.text, named, t.plainNames).length + findNames(t.textAr ?? "", named, t.plainNames).length, 0);
 
   return (
@@ -61,6 +67,10 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
 
       <PreviewBar characters={characters} preview={preview} setPreview={setPreview} longest={longest} setLongest={setLongest} longestName={longestName}
         action={<Button variant="secondary" icon={BookOpen} disabled={!draft.pages.length} onClick={() => setBook(true)}>Read it in the book</Button>} />
+
+      <TokenReview texts={draft.texts} cast={characters} saving={actions.editTexts.isPending}
+        where={(id) => { const p = draft.pages.find((x) => x.id === id); if (!p) return ""; const w = whereOf(p); return `${w[0]!.toUpperCase()}${w.slice(1)} (picture ${p.number})`; }}
+        onApply={(edits, done) => actions.editTexts.mutate(edits, { onSuccess: done, onError: fail })} />
 
       {plainCount > 0 && (
         <p className="flex items-start gap-2 text-sm" role="status">
@@ -77,9 +87,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
           const off = blocks.some((b) => { if (!b.box) return false; const w = textPlacement(b.box, p, size, safeMm); return w.crossesFold || !!w.outsideSafe; });
           // With the preview's names, in the style's font at the book's size.
           const overflow = !!kit && blocks.some((b) => b.box && kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box, b, size ? pxPerMm(p, size) : null).overflow);
-          const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
-          // Named by the book pages it prints on: with a cover first, picture 2 is pages 1 and 2.
-          const where = p.layout === "cover" ? "the cover" : onBook.length > 1 ? `pages ${onBook.join("–")}` : onBook.length ? `page ${onBook[0]}` : `picture ${p.number}`;
+          const where = whereOf(p);
           return (
             <li key={p.id} className="grid gap-4 p-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
               <div className="flex items-start gap-3 sm:block">

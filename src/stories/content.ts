@@ -280,6 +280,26 @@ export async function saveText(ctx: Ctx, storyId: string, t: { id?: string; page
   return { id, ...row };
 }
 
+/**
+ * Change the words of many texts at once (turning names and pronouns into tokens), each with the names and words
+ * left as written. Each edit carries the words it was made from: if any text changed since, nothing is saved.
+ */
+export async function applyTextEdits(ctx: Ctx, storyId: string, edits: { id: string; from: string; text: string; plainNames: string[] }[]): Promise<number> {
+  if (!edits.length) return 0;
+  const ids = [...new Set(edits.map((e) => e.id))];
+  if (ids.length !== edits.length) throw new ValidationError("Each text can be changed once per save", 400);
+  const rows = await ctx.db.select({ id: storyTexts.id, text: storyTexts.text }).from(storyTexts).where(and(eq(storyTexts.storyId, storyId), inArray(storyTexts.id, ids)));
+  if (rows.length !== ids.length) throw new ValidationError("Text block not found", 404);
+  const now = new Map(rows.map((r) => [r.id, r.text]));
+  const changed = edits.filter((e) => now.get(e.id) !== e.from).length;
+  if (changed) throw new ValidationError(`${changed === 1 ? "A text was" : `${changed} texts were`} changed since the suggestions were made. Nothing was saved; look again.`, 409);
+  await ctx.db.transaction(async (tx) => {
+    for (const e of edits) await tx.update(storyTexts).set({ text: e.text, plainNames: [...new Set(e.plainNames.map((n) => n.trim()).filter(Boolean))] }).where(eq(storyTexts.id, e.id));
+  });
+  await touchDraft(ctx.db, storyId, ctx.actor);
+  return edits.length;
+}
+
 /** Place a text block on its page (or take it off with null), leaving its words as they are. */
 export async function placeText(ctx: Ctx, storyId: string, id: string, box: Box | null): Promise<Box | null> {
   const [t] = await ctx.db.select().from(storyTexts).where(and(eq(storyTexts.id, id), eq(storyTexts.storyId, storyId))).limit(1);

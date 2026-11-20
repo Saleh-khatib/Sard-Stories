@@ -12,9 +12,10 @@ import { saveInstance } from "../src/server/scenes";
 import { openStoryPage } from "../src/server/story-scenes";
 import { longestNameFor, previewGender, renamable, textCharacter } from "../src/stories/characters";
 import { compareVersions } from "../src/stories/compare-server";
-import { addPages, saveText } from "../src/stories/content";
+import { addPages, applyTextEdits, saveText } from "../src/stories/content";
 import { draftView } from "../src/stories/library";
 import { findNames, genderedToken, renameSlot, renderTokens, tokeniseHit, tokenProblems } from "../src/stories/tokens";
+import { applyTokens, plainOf, suggestTokens } from "../src/stories/suggest-tokens";
 import { publishCheck } from "../src/stories/validate";
 import { createDraftStory, getVersion, publish, type Ctx } from "../src/stories/versions";
 
@@ -152,6 +153,32 @@ describe("characters as the text's variables", () => {
     await updateCast(db, pip.id, { allowedGenders: ["boy", "girl"] });
     const c = await compareVersions(ctx, id, 1, "working");
     expect(c.story).toContain("Pip: orders may pick boy → boy or girl");
+  });
+
+  it("applies reviewed suggestions to many texts at once, and saves nothing if a text changed since", async () => {
+    const { db, ctx, id, p1, p2 } = await story();
+    await addCast(db, id, { name: "Dana", role: "main" });
+    await updateCast(db, (await draftView(db, id)).characters[0]!.id, { gender: "girl" });
+    const a = await saveText(ctx, id, { pageId: p1.id, style: "Narration", text: "Dana shook her head." });
+    const b = await saveText(ctx, id, { pageId: p2.id, style: "Credit", text: "Designed by Dana Jarrah" });
+    const view = await draftView(db, id);
+    const s = suggestTokens(view.texts, view.characters);
+    expect(s.map((x) => [x.word, x.sure])).toEqual([["Dana", true], ["her", true], ["Dana", false]]);
+    const edits = [a, b].map((t) => {
+      const mine = s.filter((x) => x.textId === t.id);
+      return { id: t.id, from: t.text, text: applyTokens(t.text, mine.filter((x) => x.sure).map((x) => ({ start: x.start, end: x.end, token: x.options[0]!.token }))), plainNames: mine.filter((x) => !x.sure).map(plainOf) };
+    });
+
+    await saveText(ctx, id, { id: a.id, pageId: p1.id, style: "Narration", text: "Dana shook her head slowly." });
+    await expect(applyTextEdits(ctx, id, edits)).rejects.toThrow("A text was changed since the suggestions were made. Nothing was saved; look again.");
+    expect((await draftView(db, id)).texts.find((t) => t.id === b.id)!.plainNames).toEqual([]);
+
+    await saveText(ctx, id, { id: a.id, pageId: p1.id, style: "Narration", text: "Dana shook her head." });
+    expect(await applyTextEdits(ctx, id, edits)).toBe(2);
+    const after = await draftView(db, id);
+    expect(after.texts.map((t) => [t.text, t.plainNames])).toEqual([["{dana} shook {dana.his} head.", []], ["Designed by Dana Jarrah", ["Dana"]]]);
+    expect(suggestTokens(after.texts, after.characters)).toEqual([]);
+    expect((await publishCheck(db, id, settings.stories)).warnings.filter((w) => w.includes("plain words"))).toEqual([]);
   });
 
   it("does not ask for a token for a character who is never personalised: their name is always as drawn", async () => {

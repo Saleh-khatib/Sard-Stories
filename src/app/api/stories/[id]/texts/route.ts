@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { storyCtx, storyError } from "@/server/story-http";
 import { ValidationError } from "@/server/scenes";
 import { TextLookSchema, type TextLook } from "@/settings/schema";
-import { deleteText, listTexts, placeText, saveText } from "@/stories/content";
+import { applyTextEdits, deleteText, listTexts, placeText, saveText } from "@/stories/content";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,6 +52,22 @@ export async function PATCH(req: Request, { params }: P) {
     const body = (await req.json()) as { textId?: string; box?: unknown };
     if (!body.textId) return NextResponse.json({ error: "textId is required" }, { status: 400 });
     return NextResponse.json({ box: await placeText(await storyCtx(), (await params).id, body.textId, boxOf(body.box ?? null) ?? null) });
+  } catch (e) {
+    return storyError(e);
+  }
+}
+
+/** Change the words of many texts at once: { edits: [{ id, from, text, plainNames }] }; nothing is saved if any text changed since `from`. */
+export async function PUT(req: Request, { params }: P) {
+  try {
+    const body = (await req.json()) as { edits?: unknown };
+    if (!Array.isArray(body.edits)) return NextResponse.json({ error: "edits is required" }, { status: 400 });
+    const edits = body.edits.map((e) => {
+      const o = (e ?? {}) as Record<string, unknown>;
+      if (typeof o.id !== "string" || typeof o.from !== "string" || typeof o.text !== "string" || !Array.isArray(o.plainNames)) throw new ValidationError("Each edit needs id, from, text and plainNames", 400);
+      return { id: o.id, from: o.from, text: o.text, plainNames: o.plainNames.map(String) };
+    });
+    return NextResponse.json({ saved: await applyTextEdits(await storyCtx(), (await params).id, edits) });
   } catch (e) {
     return storyError(e);
   }

@@ -59,6 +59,7 @@ export function useWizardActions(id: string | null) {
     character: m(({ castId, body }: { castId: string; body: CharacterPatch }) => api(`/api/stories/${id}/cast/${castId}`, send("PATCH", body))),
     saveText: m((t: { id?: string; pageId: string; style: string; text: string; textAr?: string | null; plainNames?: string[]; box?: { x: number; y: number; w: number; h: number } | null; look?: null }) => api<{ text: { id: string } }>(`/api/stories/${id}/texts`, send("POST", t))),
     placeText: m(({ textId, box }: { textId: string; box: { x: number; y: number; w: number; h: number } | null }) => api(`/api/stories/${id}/texts`, send("PATCH", { textId, box }))),
+    editTexts: m((edits: { id: string; from: string; text: string; plainNames: string[] }[]) => api<{ saved: number }>(`/api/stories/${id}/texts`, send("PUT", { edits }))),
     deleteText: m((textId: string) => api(`/api/stories/${id}/texts?textId=${encodeURIComponent(textId)}`, { method: "DELETE" })),
     publish: m((note: string) => api<{ version: number }>(`/api/stories/${id}/publish`, send("POST", { note: note.trim() || undefined }))),
     refresh,
