@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { StoriesSchema, type TextStyle } from "../settings/schema";
-import { brokenSpreads, fitLayout, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
+import { brokenSpreads, fitLayout, middleOf, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
 import { StorySettingsSchema } from "./schema";
 import { longestNameFor, personaliseOf, previewGender } from "./characters";
 import type { Measure } from "./text-fit";
@@ -77,6 +77,7 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
       if (m.fitsPage !== false) continue;
       const p = pages.find((x) => x.id === m.pageId)!;
       const other = fitLayout(p.width, p.height, size, shapeTolerance);
+      if (p.layout === "cover") { warnings.push(`The cover is not the shape of the back and front covers${size.spineMm ? ` with a ${size.spineMm} mm spine` : ""}, so print would crop its edges; crop it to the cover shape.`); continue; }
       warnings.push(`Page ${p.number} is not the shape of ${p.layout === "spread" ? "a spread" : "a page"}${other.fits && other.layout !== p.layout ? `; it looks like ${other.layout === "spread" ? "a spread" : "a single page"}` : ", so print would crop its edges; crop it to the page shape"}.`);
     }
     // A face in the gutter disappears into the binding. Detected heads (not ignored) are checked by their box.
@@ -86,8 +87,16 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
       const inFold = heads.filter((h) => h.pageId === p.id && !h.ignored && h.box[0] < fold + half && h.box[2] > fold - half).length;
       if (inFold) warnings.push(`Page ${p.number}: ${inFold === 1 ? "a face sits" : `${inFold} faces sit`} in the fold, where the binding hides ${inFold === 1 ? "it" : "them"}.`);
     }
+    // The spine wraps round the book's back: a face on it is folded.
+    for (const p of pages) {
+      const m = p.layout === "cover" ? middleOf(p, size) : null;
+      if (!m || m.x1 <= m.x0) continue;
+      const on = heads.filter((h) => h.pageId === p.id && !h.ignored && h.box[0] < m.x1 && h.box[2] > m.x0).length;
+      if (on) warnings.push(`The cover: ${on === 1 ? "a face sits" : `${on} faces sit`} on the spine, where the cover folds.`);
+    }
     for (const b of brokenSpreads(pages)) warnings.push(`Page ${b.number} is a spread but falls on book pages ${b.bookPages[0]}–${b.bookPages[1]}, across a page turn. Add or remove a single page before it.`);
   }
+  if (pages.length && !pages.some((p) => p.layout === "cover")) warnings.push("The book has no cover yet. If the first picture holds the back and front covers, make it the cover in the Pages step.");
   // Story text and art words: every token must name a character of this story (an age points back to its
   // character), and a gendered word needs the form for each gender orders may pick.
   const texts = await db.select().from(storyTexts).where(eq(storyTexts.storyId, storyId));
@@ -117,8 +126,8 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
     if (!t.box) { unplaced.add(p.number); continue; }
     const at = textPlacement(t.box, p, size, textSafeMm);
     const words = t.text.trim().length > 30 ? `${t.text.trim().slice(0, 30)}…` : t.text.trim();
-    if (at.crossesFold) warnings.push(`Page ${p.number}: the text “${words}” runs across the fold, so the binding cuts it in two.`);
-    else if (at.outsideSafe) warnings.push(`Page ${p.number}: the text “${words}” is closer than ${textSafeMm} mm to the trim${p.layout === "spread" ? " or the fold" : ""}.`);
+    if (at.crossesFold) warnings.push(p.layout === "cover" ? `The cover: the text “${words}” runs across the spine, so it wraps round the book's back.` : `Page ${p.number}: the text “${words}” runs across the fold, so the binding cuts it in two.`);
+    else if (at.outsideSafe) warnings.push(`${placeOf(p)}: the text “${words}” is closer than ${textSafeMm} mm to the trim${p.layout === "spread" ? " or the fold" : p.layout === "cover" ? " or the spine" : ""}.`);
   }
   if (unplaced.size) { const l = [...unplaced].sort((a, b) => a - b); warnings.push(`Text not placed on the page yet: ${l.length === 1 ? "page" : "pages"} ${l.join(", ")}.`); }
   if (text && size) warnings.push(...(await fitWarnings(texts, pages, people, size, text, book.longestName ?? StoriesSchema.parse({}).longestName)));
@@ -141,6 +150,9 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
   for (const c of people) if (!c.gender && personaliseOf(c.role ?? null, c.personalise) !== "required") warnings.push(`${c.name}: say whether the character is drawn as a boy or a girl, so the text reads right when an order keeps them as drawn.`);
   return { ok: problems.length === 0, problems, warnings, pages: mapping };
 }
+
+/** How a warning names a picture: the cover, or its page number in the Pages step. */
+const placeOf = (p: { number: number; layout: Layout }) => (p.layout === "cover" ? "The cover" : `Page ${p.number}`);
 
 type Person = { tag: string; name: string; gender: Gender | null; allowedGenders: Gender[]; nameMaxLength: number | null };
 const quote = (t: string) => (t.trim().length > 30 ? `${t.trim().slice(0, 30)}…` : t.trim());
@@ -177,10 +189,10 @@ async function fitWarnings(
     const perMm = pxPerMm(p, size);
     for (const words of [t.text, t.textAr ?? ""].filter((w) => w.trim())) {
       const gone = font.missing(renderTokens(words, drawn));
-      if (gone.length) out.push(`Page ${p.number}: the font of “${style.name}” has no letters for ${gone.slice(0, 6).join(" ")} in “${quote(words)}”.`);
+      if (gone.length) out.push(`${placeOf(p)}: the font of “${style.name}” has no letters for ${gone.slice(0, 6).join(" ")} in “${quote(words)}”.`);
       const fits = (slots: Record<string, SlotValue>) => !fitStyled(renderTokens(words, slots), t.box!, style, font.measure, perMm).overflow;
       if (!fits(drawn)) {
-        out.push(`Page ${p.number}: the text “${quote(words)}” does not fit its box in ${style.name}, even at ${style.minShrinkPct}% of its size. Make the box bigger or the text shorter.`);
+        out.push(`${placeOf(p)}: the text “${quote(words)}” does not fit its box in ${style.name}, even at ${style.minShrinkPct}% of its size. Make the box bigger or the text shorter.`);
         continue;
       }
       const inText = people.filter((c) => usesSlot(words, c.tag));
@@ -191,7 +203,7 @@ async function fitWarnings(
       let lo = 0, hi = longestName.length;
       while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (fitsAt(mid)) lo = mid; else hi = mid; }
       const longer = inText.filter((c) => !c.nameMaxLength || c.nameMaxLength > lo);
-      out.push(`Page ${p.number}: with a ${longestName.length}-letter name (${longestName}) the text “${quote(words)}” does not fit its box, even at ${style.minShrinkPct}% of ${style.name}'s size. ${lo ? `Names up to ${lo} letters fit: make the box bigger or the text shorter, or give ${list(longer.map((c) => c.name))} a name limit of ${lo}.` : "Make the box bigger or the text shorter."}`);
+      out.push(`${placeOf(p)}: with a ${longestName.length}-letter name (${longestName}) the text “${quote(words)}” does not fit its box, even at ${style.minShrinkPct}% of ${style.name}'s size. ${lo ? `Names up to ${lo} letters fit: make the box bigger or the text shorter, or give ${list(longer.map((c) => c.name))} a name limit of ${lo}.` : "Make the box bigger or the text shorter."}`);
     }
   }
   for (const n of unknown) out.push(`The text style “${n}” is no longer in Settings, so its text is set as “${check.styles[0]!.name}”. Pick a style for it again.`);

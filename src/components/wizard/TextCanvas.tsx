@@ -24,7 +24,8 @@ type Props = {
   url: string;
   width: number;
   height: number;
-  spread: boolean;
+  /** The fold of a spread (no width) or the cover's spine, in picture pixels; null on a single page. */
+  middle: { x0: number; x1: number } | null;
   /** The safe margin in picture pixels, when the book has a page size. */
   safe: { mx: number; my: number } | null;
   blocks: CanvasBlock[];
@@ -53,9 +54,9 @@ function useImage(url: string): HTMLImageElement | null {
 
 /**
  * One page with its text boxes. Drag on the page to draw the selected text's box; drag a box to move it, its
- * handles to resize it. The trim's safe margin and the fold (on a spread) are drawn dashed.
+ * handles to resize it. The trim's safe margin, the fold of a spread and the cover's spine are drawn dashed.
  */
-export default function TextCanvas({ url, width, height, spread, safe, blocks, selected, onSelect, onBox, kit, perMm, maxHeight }: Props) {
+export default function TextCanvas({ url, width, height, middle, safe, blocks, selected, onSelect, onBox, kit, perMm, maxHeight }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const tr = useRef<Konva.Transformer>(null);
   const nodes = useRef(new Map<string, Konva.Rect>());
@@ -119,8 +120,8 @@ export default function TextCanvas({ url, width, height, spread, safe, blocks, s
           <Layer>
             {image && <KImage name="page" image={image} width={sw} height={sh} />}
             {safe && <Rect {...guide} x={safe.mx * scale} y={safe.my * scale} width={sw - 2 * safe.mx * scale} height={sh - 2 * safe.my * scale} />}
-            {spread && <Line points={[sw / 2, 0, sw / 2, sh]} stroke={ink.light} strokeWidth={2} dash={[10, 6]} listening={false} shadowColor={ink.shadow} shadowBlur={2} />}
-            {spread && safe && [-1, 1].map((k) => <Line key={k} {...guide} points={[sw / 2 + k * safe.mx * scale, 0, sw / 2 + k * safe.mx * scale, sh]} />)}
+            {middle && [...new Set([middle.x0, middle.x1])].map((x) => <Line key={`m${x}`} points={[x * scale, 0, x * scale, sh]} stroke={ink.light} strokeWidth={2} dash={[10, 6]} listening={false} shadowColor={ink.shadow} shadowBlur={2} />)}
+            {middle && safe && [middle.x0 - safe.mx, middle.x1 + safe.mx].map((x) => <Line key={`s${x}`} {...guide} points={[x * scale, 0, x * scale, sh]} />)}
           </Layer>
           <Layer>
             {blocks.filter((b) => b.box).map((b) => {

@@ -87,6 +87,8 @@ async function ensurePageSize(ctx: Ctx, storyId: string, images: { width: number
 }
 
 const layoutFor = (ctx: Ctx, size: PageSize | null, w: number, h: number): Layout => (size ? fitLayout(w, h, size, ctx.settings.stories.shapeTolerance).layout : "single");
+/** A new shape is detected again as a single page or a spread; the cover stays the cover (the author chose it). */
+const relayout = (ctx: Ctx, size: PageSize | null, p: { layout: Layout; width: number; height: number }): Layout => (p.layout === "cover" ? "cover" : layoutFor(ctx, size, p.width, p.height));
 
 /** Add pages at the end, in the order given. Originals are stored byte for byte; each is detected as a single page or a spread. */
 export async function addPages(ctx: Ctx, storyId: string, files: { name: string; data: Buffer }[]) {
@@ -114,6 +116,8 @@ export async function reorderPages(ctx: Ctx, storyId: string, order: string[]) {
   const pages = await pagesOf(ctx.db, storyId);
   const have = new Set(pages.map((p) => p.id));
   if (order.length !== pages.length || new Set(order).size !== order.length || order.some((id) => !have.has(id))) throw new ValidationError("The new order must list every page once", 400);
+  const cover = pages.find((p) => p.layout === "cover");
+  if (cover && order[0] !== cover.id) throw new ValidationError("The cover stays the first picture. Make another picture the cover instead, or set this one back to a spread.", 400);
   await renumber(ctx.db, storyId, order);
   await touchDraft(ctx.db, storyId, ctx.actor);
 }
@@ -132,7 +136,7 @@ export async function replacePage(ctx: Ctx, storyId: string, pageId: string, dat
   // Version folders hold their own copies, so writing over the working file never touches a published version.
   await writeFile(p.imagePath, data);
   // A new shape may be a different layout; the same size keeps the author's choice.
-  const layout = sameSize ? p.layout : layoutFor(ctx, storyPageSize(await storySettings(ctx.db, storyId)), size.width, size.height);
+  const layout = sameSize ? p.layout : relayout(ctx, storyPageSize(await storySettings(ctx.db, storyId)), { layout: p.layout, ...size });
   await ctx.db.update(storyPages).set({ ...size, layout }).where(eq(storyPages.id, pageId));
   if (!sameSize) await moveBoxes(ctx.db, pageId, (b) => ({ pageId, box: scaleBox(b, p, size) }));
   await touchDraft(ctx.db, storyId, ctx.actor);
@@ -145,14 +149,32 @@ export async function setPageSize(ctx: Ctx, storyId: string, size: PageSize) {
   const set = await storySettings(ctx.db, storyId);
   await ctx.db.update(stories).set({ settings: { ...set, pageWidthMm: size.widthMm, pageHeightMm: size.heightMm } }).where(eq(stories.id, storyId));
   const pages = await pagesOf(ctx.db, storyId);
-  for (const p of pages) await ctx.db.update(storyPages).set({ layout: layoutFor(ctx, size, p.width, p.height) }).where(eq(storyPages.id, p.id));
+  for (const p of pages) await ctx.db.update(storyPages).set({ layout: relayout(ctx, size, p) }).where(eq(storyPages.id, p.id));
   await touchDraft(ctx.db, storyId, ctx.actor);
 }
 
-/** The author's call on one page: a single page or a spread across two. */
+/**
+ * The author's call on one picture: a single page, a spread across two, or the cover. A book has one cover and it
+ * comes first, so making a picture the cover moves it to the front and turns a cover it replaces into a spread.
+ */
 export async function setLayout(ctx: Ctx, storyId: string, pageId: string, layout: Layout) {
+  if (layout !== "single" && layout !== "spread" && layout !== "cover") throw new ValidationError("A page is a single page, a spread or the cover", 400);
   await page(ctx.db, storyId, pageId);
+  if (layout === "cover") {
+    const pages = await pagesOf(ctx.db, storyId);
+    for (const p of pages) if (p.layout === "cover" && p.id !== pageId) await ctx.db.update(storyPages).set({ layout: "spread" }).where(eq(storyPages.id, p.id));
+    await renumber(ctx.db, storyId, [pageId, ...pages.map((p) => p.id).filter((id) => id !== pageId)]);
+  }
   await ctx.db.update(storyPages).set({ layout }).where(eq(storyPages.id, pageId));
+  await touchDraft(ctx.db, storyId, ctx.actor);
+}
+
+/** The cover's spine width and which half of the cover picture is the front. */
+export async function setCover(ctx: Ctx, storyId: string, patch: { spineMm?: number; coverFront?: "left" | "right" | null }) {
+  const set = await storySettings(ctx.db, storyId);
+  const next = StorySettingsSchema.safeParse({ ...set, ...patch });
+  if (!next.success) throw new ValidationError("The spine is 0 to 200 mm, and the front is the left or the right half", 400);
+  await ctx.db.update(stories).set({ settings: next.data }).where(eq(stories.id, storyId));
   await touchDraft(ctx.db, storyId, ctx.actor);
 }
 
@@ -163,6 +185,7 @@ export async function setLayout(ctx: Ctx, storyId: string, pageId: string, layou
  */
 export async function splitPage(ctx: Ctx, storyId: string, pageId: string) {
   const p = await page(ctx.db, storyId, pageId);
+  if (p.layout === "cover") throw new ValidationError("The cover is not split: its halves are the back and the front. Set it back to a spread first.", 400);
   if (p.width < 2) throw new ValidationError("This page is too narrow to split", 400);
   const rtl = (await storySettings(ctx.db, storyId)).readingDirection === "rtl";
   const half = Math.floor(p.width / 2);

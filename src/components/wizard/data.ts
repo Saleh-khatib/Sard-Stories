@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TextStyle } from "@/settings/schema";
+import type { Layout } from "@/stories/book";
 import type { DraftView } from "@/stories/library";
 import { StorySettingsSchema, type StorySettings } from "@/stories/schema";
 import { applyAnswer } from "@/wizard/story-answers";
@@ -50,7 +51,8 @@ export function useWizardActions(id: string | null) {
     replacePage: m(({ pageId, file }: { pageId: string; file: File }) => { const fd = new FormData(); fd.set("image", file); return api<{ keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, { method: "PUT", body: fd }); }),
     deletePage: m((pageId: string) => api(`/api/stories/${id}/pages/${pageId}`, { method: "DELETE" })),
     pageSize: m((size: { widthMm: number; heightMm: number }) => api(`/api/stories/${id}/book`, send("PUT", size))),
-    layout: m(({ pageId, layout }: { pageId: string; layout: "single" | "spread" }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { layout }))),
+    layout: m(({ pageId, layout }: { pageId: string; layout: Layout }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { layout }))),
+    cover: m((patch: { spineMm?: number; coverFront?: "left" | "right" | null }) => api(`/api/stories/${id}/book`, send("PATCH", patch))),
     splitPage: m((pageId: string) => api<{ pages: string[] }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "split" }))),
     cropPage: m((pageId: string) => api<{ width: number; height: number; keptZones: boolean }>(`/api/stories/${id}/pages/${pageId}`, send("POST", { action: "crop" }))),
     noCharacters: m(({ pageId, value }: { pageId: string; value: boolean }) => api(`/api/stories/${id}/pages/${pageId}`, send("PATCH", { noCharacters: value }))),

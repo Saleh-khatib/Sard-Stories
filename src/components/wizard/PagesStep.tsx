@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Crop, ImagePlus, Replac
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
-import { bookPages, brokenSpreads, parsePageSize, pageSizeKey, pageSizeText, storyPageSize, type Layout, type PageSize } from "@/stories/book";
+import { bookPages, brokenSpreads, coverFront, regionOf, parsePageSize, pageSizeKey, pageSizeText, shapeOf, storyPageSize, type Layout, type PageSize } from "@/stories/book";
 import { previewUrl } from "../scenes/data";
 import { useCheck } from "../stories/data";
 import { Button, Field, IconButton, Segmented, cn, fieldCls } from "../ui";
@@ -50,8 +50,11 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
     files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     actions.addPages.mutate(files, { onError: fail });
   };
+  // The cover stays first: nothing moves before it, and it does not move.
+  const coverId = pages.find((p) => p.layout === "cover")?.id ?? null;
+  const firstFree = coverId ? 1 : 0;
   const move = (from: number, to: number) => {
-    if (to < 0 || to >= order.length || from === to) return;
+    if (to < firstFree || to >= order.length || from === to || order[from] === coverId) return;
     const next = [...order];
     const [id] = next.splice(from, 1);
     next.splice(to, 0, id!);
@@ -68,10 +71,25 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
   };
 
   const spreads = ordered.filter((p) => p.layout === "spread").length;
+  const front = settings ? coverFront(settings) : "right";
+  const tileAspect = (l: Layout) => (size ? shapeOf(size, l) : l === "single" ? aspect : 2 * aspect);
+  const firstLooksLikeCover = !coverId && ordered[0]?.layout === "spread";
   return (
     <div className="grid gap-6">
       <PageSizeField key={size ? pageSizeKey(size) : "none"} size={size} presets={options?.pageSizes ?? []} saving={actions.pageSize.isPending}
         onSave={(s) => actions.pageSize.mutate(s, { onError: fail })} />
+
+      {coverId && settings && (
+        <CoverFields front={front} spineMm={settings.spineMm} saving={actions.cover.isPending}
+          onSave={(patch) => actions.cover.mutate(patch, { onError: fail })} />
+      )}
+      {firstLooksLikeCover && (
+        <div className="flex flex-wrap items-center gap-3 text-sm" role="status">
+          <BookOpen className="size-4 shrink-0 text-mute" aria-hidden />
+          <span className="min-w-0 flex-1">Is picture 1 the back and front covers side by side? The cover is not split into book pages.</span>
+          <Button size="sm" variant="secondary" loading={actions.layout.isPending} onClick={() => actions.layout.mutate({ pageId: ordered[0]!.id, layout: "cover" }, { onError: fail })}>Make it the cover</Button>
+        </div>
+      )}
 
       <div
         onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setOver(true); } }}
@@ -92,36 +110,41 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
             {ordered.map((p, i) => {
               const id = p.id;
               const spread = p.layout === "spread";
+              const cover = p.layout === "cover";
+              const shape = cover ? "cover" : spread ? "spread" : "page";
               const m = mapping.get(id);
               const nums = numbers.get(id) ?? [];
               const zones = m?.zones ?? 0;
               const busy = (actions.splitPage.isPending && actions.splitPage.variables === id) || (actions.cropPage.isPending && actions.cropPage.variables === id);
               return (
-                <motion.li key={id} layout="position" variants={listItem} initial="hidden" animate="show" exit="exit" className={cn(spread && "col-span-2")}>
-                  <div draggable onDragStart={(e) => { setDragging(id); e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; }}
+                <motion.li key={id} layout="position" variants={listItem} initial="hidden" animate="show" exit="exit" className={cn((spread || cover) && "col-span-2")}>
+                  <div draggable={!cover} onDragStart={(e) => { setDragging(id); e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; }}
                     onDragOver={(e) => { if (dragging) e.preventDefault(); }}
-                    onDrop={(e) => { e.preventDefault(); if (dragging) move(order.indexOf(dragging), i); setDragging(null); }}
+                    onDrop={(e) => { e.preventDefault(); if (dragging) move(order.indexOf(dragging), Math.max(i, firstFree)); setDragging(null); }}
                     onDragEnd={() => setDragging(null)}
-                    className={cn("group relative grid gap-1.5 rounded-xl border bg-surface p-1.5 cursor-grab active:cursor-grabbing", dragging === id ? "border-brand opacity-60" : "border-line")}>
-                    <div className="relative overflow-hidden rounded-lg bg-stage" style={{ aspectRatio: String(spread ? aspect * 2 : aspect) }}>
-                      <img src={previewUrl(p.url, spread ? 640 : 320)} alt={`Page ${i + 1}`} draggable={false} className={cn("size-full", busy ? "opacity-40" : "", m?.fitsPage === false ? "object-contain" : "object-cover")} />
-                      {spread && <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 border-l border-dashed border-ink/50" aria-hidden />}
+                    className={cn("group relative grid gap-1.5 rounded-xl border bg-surface p-1.5", !cover && "cursor-grab active:cursor-grabbing", dragging === id ? "border-brand opacity-60" : "border-line")}>
+                    <div className="relative overflow-hidden rounded-lg bg-stage" style={{ aspectRatio: String(tileAspect(p.layout)) }}>
+                      <img src={previewUrl(p.url, spread || cover ? 640 : 320)} alt={cover ? "The cover" : `Page ${i + 1}`} draggable={false} className={cn("size-full", busy ? "opacity-40" : "", m?.fitsPage === false ? "object-contain" : "object-cover")} />
+                      {(spread || cover) && <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 border-l border-dashed border-ink/50" aria-hidden />}
+                      {cover && (["left", "right"] as const).map((h) => (
+                        <span key={h} className={cn("absolute top-2 rounded-md bg-canvas/90 px-2 py-0.5 text-xs font-medium", h === "left" ? "left-2" : "right-2")}>{h === front ? "Front" : "Back"}</span>
+                      ))}
                     </div>
                     <div className="flex items-center justify-between gap-1 px-1">
                       <span className="text-sm font-medium tabular-nums">
-                        {i + 1}
+                        {cover ? "Cover" : i + 1}
                         {nums.length > 0 && <span className="ml-1.5 font-mono text-xs font-normal text-mute">{nums.length > 1 ? `pp. ${nums.join("–")}` : `p. ${nums[0]}`}</span>}
                       </span>
                       <span className="flex">
-                        <IconButton icon={ArrowLeft} label={`Move page ${i + 1} earlier`} disabled={i === 0} onClick={() => move(i, i - 1)} />
-                        <IconButton icon={ArrowRight} label={`Move page ${i + 1} later`} disabled={i === order.length - 1} onClick={() => move(i, i + 1)} />
+                        <IconButton icon={ArrowLeft} label={cover ? "The cover stays first" : `Move page ${i + 1} earlier`} disabled={cover || i <= firstFree} onClick={() => move(i, i - 1)} />
+                        <IconButton icon={ArrowRight} label={cover ? "The cover stays first" : `Move page ${i + 1} later`} disabled={cover || i === order.length - 1} onClick={() => move(i, i + 1)} />
                       </span>
                     </div>
                     <Segmented<Layout> id={`layout-${id}`} label={`Page ${i + 1} layout`} value={p.layout} className="w-full [&>button]:flex-1"
                       onChange={(v) => actions.layout.mutate({ pageId: id, layout: v }, { onError: fail })}
-                      options={[{ value: "single", label: "Single" }, { value: "spread", label: "Spread" }]} />
+                      options={[{ value: "single", label: "Single" }, { value: "spread", label: "Spread" }, { value: "cover", label: "Cover" }]} />
                     {[
-                      m?.fitsPage === false && `Not the shape of ${spread ? "a spread" : "a page"}: crop it, or print trims its edges.`,
+                      m?.fitsPage === false && `Not the shape of ${cover ? "the cover" : spread ? "a spread" : "a page"}: crop it, or print trims its edges.`,
                       broken.has(id) && "Falls across a page turn. Add or remove a single page before it.",
                     ].filter(Boolean).map((t) => (
                       <p key={String(t)} className="flex items-start gap-1.5 px-1 text-xs text-bad">
@@ -130,7 +153,7 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
                     ))}
                     {armed?.id === id ? (
                       <div className="grid gap-1.5 px-1 text-xs" role="alert">
-                        <p>{armed.action === "delete" ? `Delete page ${i + 1}?` : armed.action === "split" ? `Cut page ${i + 1} into two pages at the middle?` : `Trim page ${i + 1} to the ${spread ? "spread" : "page"} shape?`}
+                        <p>{armed.action === "delete" ? `Delete page ${i + 1}?` : armed.action === "split" ? `Cut page ${i + 1} into two pages at the middle?` : `Trim ${cover ? "the cover" : `page ${i + 1}`} to the ${shape} shape?`}
                           {armed.action !== "delete" && zones > 0 && ` Its ${zones} ${zones === 1 ? "zone is" : "zones are"} cleared.`}</p>
                         <span className="flex gap-1">
                           <Button size="sm" variant={armed.action === "delete" ? "danger" : "secondary"} onClick={confirm}>{armed.action === "delete" ? "Delete" : armed.action === "split" ? "Split" : "Crop"}</Button>
@@ -144,8 +167,8 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
                           <input type="file" accept="image/png" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) actions.replacePage.mutate({ pageId: id, file: f }, { onSuccess: (r) => setError(r.keptZones ? null : `Page ${i + 1} is a new size, so its character zones were cleared. Map it again.`), onError: fail }); }} />
                         </label>
                         <span className="flex">
-                          {m?.fitsPage === false && <IconButton icon={Crop} label={`Crop page ${i + 1} to the ${spread ? "spread" : "page"} shape`} onClick={() => setArmed({ id, action: "crop" })} />}
-                          <IconButton icon={Scissors} label={`Split page ${i + 1} into two pages`} onClick={() => setArmed({ id, action: "split" })} />
+                          {m?.fitsPage === false && <IconButton icon={Crop} label={`Crop ${cover ? "the cover" : `page ${i + 1}`} to the ${shape} shape`} onClick={() => setArmed({ id, action: "crop" })} />}
+                          {!cover && <IconButton icon={Scissors} label={`Split page ${i + 1} into two pages`} onClick={() => setArmed({ id, action: "split" })} />}
                           <IconButton icon={Trash2} label={`Delete page ${i + 1}`} onClick={() => setArmed({ id, action: "delete" })} className="hover:!text-bad" />
                         </span>
                       </div>
@@ -158,13 +181,36 @@ export function PagesStep({ draft, options, actions, advance, setError, openBook
         </ol>
       )}
 
-      {ordered.length > 0 && <BookStrip pictures={ordered} rtl={rtl} aspect={aspect} broken={broken} onOpen={openBook} spreads={spreads} />}
+      {ordered.length > 0 && <BookStrip pictures={ordered} rtl={rtl} aspect={aspect} broken={broken} onOpen={openBook} spreads={spreads} front={front} size={size} />}
 
       <div className="grid justify-items-center gap-2">
-        <Button size="lg" icon={ArrowRight} disabled={!order.length} onClick={() => void advance()} className="px-10">Continue with {order.length} {order.length === 1 ? "page" : "pages"}</Button>
+        <Button size="lg" icon={ArrowRight} disabled={!order.length} onClick={() => void advance()} className="px-10">Continue with {order.length} {order.length === 1 ? "picture" : "pictures"}</Button>
         {!order.length && <p className="text-sm text-mute">Add at least one page.</p>}
       </div>
     </div>
+  );
+}
+
+/** The cover: which half of its picture is the front, and the spine between the halves (the printer gives it). */
+function CoverFields({ front, spineMm, saving, onSave }: { front: "left" | "right"; spineMm: number; saving: boolean; onSave: (p: { coverFront?: "left" | "right"; spineMm?: number }) => void }) {
+  const [spine, setSpine] = useState(String(spineMm));
+  useEffect(() => setSpine(String(spineMm)), [spineMm]);
+  const commit = () => { const n = Number(spine); if (spine.trim() && Number.isFinite(n) && n >= 0 && n <= 200) { if (n !== spineMm) onSave({ spineMm: n }); } else setSpine(String(spineMm)); };
+  return (
+    <section aria-labelledby="cover-settings" className="grid gap-2">
+      <h2 id="cover-settings" className="text-sm font-medium">The cover <span className="font-normal text-mute">· the back and front covers in one picture, outside the page numbers</span></h2>
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+        <div className="grid gap-1.5 text-sm font-medium">
+          <span>The front cover is the</span>
+          <Segmented id="cover-front" label="Which half of the cover picture is the front" value={front} onChange={(v) => onSave({ coverFront: v })}
+            options={[{ value: "left", label: "Left half" }, { value: "right", label: "Right half" }]} />
+        </div>
+        <Field label="Spine (mm)" hint="From the printer; 0 when the cover picture has no spine">
+          <input inputMode="decimal" value={spine} onChange={(e) => setSpine(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
+            aria-busy={saving || undefined} className={cn(fieldCls, "w-28 font-mono font-normal")} />
+        </Field>
+      </div>
+    </section>
   );
 }
 
@@ -196,18 +242,32 @@ function PageSizeField({ size, presets, saving, onSave }: { size: PageSize | nul
 }
 
 /** The book as it will print: facing pages side by side, spreads across both with the fold drawn. */
-function BookStrip({ pictures, rtl, aspect, broken, spreads, onOpen }: { pictures: Pic[]; rtl: boolean; aspect: number; broken: Set<string>; spreads: number; onOpen: () => void }) {
+function BookStrip({ pictures, rtl, aspect, broken, spreads, onOpen, front, size }: { pictures: Pic[]; rtl: boolean; aspect: number; broken: Set<string>; spreads: number; onOpen: () => void; front: "left" | "right"; size: PageSize | null }) {
   const byId = new Map(pictures.map((p) => [p.id, p]));
   const book = bookPages(pictures, rtl);
+  const cover = pictures.find((p) => p.layout === "cover");
+  // The front cover alone, as the book shows it closed.
+  const r = cover ? regionOf(cover, size, front) : null;
   const openings: (typeof book)[] = [];
   for (let i = 0; i < book.length; i += 2) openings.push(book.slice(i, i + 2));
   return (
     <section aria-labelledby="book-strip" className="grid gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="book-strip" className="text-sm font-medium">The book <span className="font-normal text-mute">· {book.length} {book.length === 1 ? "page" : "pages"}{spreads ? `, ${spreads} ${spreads === 1 ? "spread" : "spreads"}` : ""}</span></h2>
+        <h2 id="book-strip" className="text-sm font-medium">The book <span className="font-normal text-mute">· {cover ? "the cover, " : ""}{book.length} {book.length === 1 ? "page" : "pages"}{spreads ? `, ${spreads} ${spreads === 1 ? "spread" : "spreads"}` : ""}</span></h2>
         <Button size="sm" variant="ghost" icon={BookOpen} onClick={onOpen}>Open the book</Button>
       </div>
       <ol className="flex gap-3 overflow-x-auto pb-2" aria-label="Facing pages, in reading order">
+        {cover && r && (
+          <li className="shrink-0">
+            <button type="button" onClick={onOpen} aria-label="Open the book at the front cover" className="grid gap-1 rounded-lg p-1 text-left hover:bg-soft">
+              <span className="relative block h-20 overflow-hidden bg-stage shadow-sm" style={{ aspectRatio: String(aspect) }}>
+                <img src={previewUrl(cover.url, 320)} alt="" draggable={false} className="absolute top-0 h-full max-w-none object-cover"
+                  style={{ width: `${100 / (r.x1 - r.x0)}%`, left: `${(-100 * r.x0) / (r.x1 - r.x0)}%` }} />
+              </span>
+              <span className="text-center text-xs text-mute">Cover</span>
+            </button>
+          </li>
+        )}
         {openings.map((o) => {
           const bad = o.some((b) => b.pageId && broken.has(b.pageId));
           return (

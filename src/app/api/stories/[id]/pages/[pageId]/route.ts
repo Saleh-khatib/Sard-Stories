@@ -19,14 +19,14 @@ export async function PUT(req: Request, { params }: P) {
   }
 }
 
-/** { noCharacters?: boolean } (the page has no one to swap), { layout?: "single" | "spread" }. */
+/** { noCharacters?: boolean } (the page has no one to swap), { layout?: "single" | "spread" | "cover" }. */
 export async function PATCH(req: Request, { params }: P) {
   try {
     const { id, pageId } = await params;
     const body = (await req.json()) as { noCharacters?: boolean; layout?: string };
     const ctx = await storyCtx();
     if (body.layout !== undefined) {
-      if (body.layout !== "single" && body.layout !== "spread") return NextResponse.json({ error: "layout is single or spread" }, { status: 400 });
+      if (body.layout !== "single" && body.layout !== "spread" && body.layout !== "cover") return NextResponse.json({ error: "layout is single, spread or cover" }, { status: 400 });
       await setLayout(ctx, id, pageId, body.layout);
     }
     if (body.noCharacters !== undefined) await setNoCharacters(ctx, id, pageId, !!body.noCharacters);

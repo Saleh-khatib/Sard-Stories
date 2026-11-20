@@ -1,5 +1,5 @@
 import type { TextStyle } from "../settings/schema";
-import type { Layout, PageSize } from "./book";
+import { pxPerMm } from "./book";
 import { fitText, type Fit, type Measure } from "./text-fit";
 
 /**
@@ -11,8 +11,7 @@ import { fitText, type Fit, type Measure } from "./text-fit";
 export type { TextStyle };
 export const MM_PER_PT = 25.4 / 72;
 
-/** Picture pixels per millimetre of the printed page. A spread is two pages wide. */
-export const pxPerMm = (pic: { width: number; layout: Layout }, size: PageSize) => pic.width / ((pic.layout === "spread" ? 2 : 1) * size.widthMm);
+export { pxPerMm };
 
 /** A text's style by its name; a name no longer in Settings falls back to the first style. */
 export const styleOf = (styles: TextStyle[], name: string): TextStyle => styles.find((s) => s.name === name) ?? styles[0]!;

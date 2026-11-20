@@ -178,7 +178,7 @@ export function PagesTab({ draft, check, editable }: { draft: DraftView; check: 
                   <img src={previewUrl(p.url, 320)} alt="" loading="lazy" decoding="async" className="aspect-square w-full object-contain" />
                 </span>
                 <span className="mt-2 flex items-center gap-2">
-                  <span className="text-sm font-medium tabular-nums">Page {p.number}{p.layout === "spread" && <span className="ml-1.5 text-xs font-normal text-mute">spread</span>}</span>
+                  <span className="text-sm font-medium tabular-nums">Page {p.number}{p.layout !== "single" && <span className="ml-1.5 text-xs font-normal text-mute">{p.layout}</span>}</span>
                   <span className="ml-auto">
                     {st === "mapped" ? <StatusPill status="ok">Mapped</StatusPill> : st === "none" ? <Badge icon={Minus}>No one</Badge> : <StatusPill status="warn">To map</StatusPill>}
                   </span>

@@ -78,7 +78,7 @@ describe("spreads in a story", () => {
     expect(await storySettings()).toMatchObject({ pageWidthMm: 300, pageHeightMm: 270 });
     expect((await pages()).map((p) => p.layout)).toEqual(["spread", "single"]);
     const preview = await previewPages(db, id, null);
-    expect(preview.pageSize).toEqual(BOOK);
+    expect(preview.pageSize).toEqual({ ...BOOK, spineMm: 0 });
     expect(preview.pages.map((p) => p.layout)).toEqual(["spread", "single"]);
 
     // A different page size detects every page again.

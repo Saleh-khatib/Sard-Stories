@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, BookOpen, CheckCircle2, LayoutTemplate, Plus
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listItem } from "@/lib/motion";
-import { bookPages, storyPageSize, textPlacement } from "@/stories/book";
+import { bookPages, coverFront, storyPageSize, textPlacement } from "@/stories/book";
 import { pxPerMm } from "@/stories/text-style";
 import { textCharacter, type TextCharacter } from "@/stories/characters";
 import { findNames, genderedToken, renderTokens, tokenChoices, tokeniseHit, tokenProblems, type Gender, type NameHit, type SlotValue } from "@/stories/tokens";
@@ -77,13 +77,15 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
           // With the preview's names, in the style's font at the book's size.
           const overflow = !!kit && blocks.some((b) => b.box && kit.fit(renderTokens(wordsOf(b, rtl).words, slots), b.box, b.style, size ? pxPerMm(p, size) : null).overflow);
           const onBook = printed.filter((x) => x.pageId === p.id).map((x) => x.number);
+          // Named by the book pages it prints on: with a cover first, picture 2 is pages 1 and 2.
+          const where = p.layout === "cover" ? "the cover" : onBook.length > 1 ? `pages ${onBook.join("–")}` : onBook.length ? `page ${onBook[0]}` : `picture ${p.number}`;
           return (
             <li key={p.id} className="grid gap-4 p-4 sm:grid-cols-[6rem_minmax(0,1fr)]">
               <div className="flex items-start gap-3 sm:block">
                 <img src={previewUrl(p.url, 200)} alt="" className="size-20 rounded-lg bg-stage object-contain sm:size-24" />
                 <div className="sm:mt-1">
-                  <p className="text-sm font-medium tabular-nums">Page {p.number}</p>
-                  <p className="text-xs tabular-nums text-mute">{onBook.length > 1 ? `book pp. ${onBook.join("–")}` : `book p. ${onBook[0]}`}</p>
+                  <p className="text-sm font-medium tabular-nums">{where[0]!.toUpperCase() + where.slice(1)}</p>
+                  <p className="text-xs tabular-nums text-mute">{p.layout === "cover" ? "Front and back" : `Picture ${p.number}`}</p>
                   {blocks.length > 0 && (
                     <p className={cn("mt-1 flex items-center gap-1 text-xs", off || overflow ? "text-warn" : placed === blocks.length ? "text-ok" : "text-mute")}>
                       {off || overflow ? <AlertTriangle className="size-3.5" aria-hidden /> : placed === blocks.length ? <CheckCircle2 className="size-3.5" aria-hidden /> : null}
@@ -105,7 +107,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" variant="ghost" icon={Plus} loading={actions.saveText.isPending && actions.saveText.variables?.pageId === p.id && !actions.saveText.variables?.id}
                     onClick={() => actions.saveText.mutate({ pageId: p.id, style: newStyle(blocks, styleNames), text: "" }, { onError: fail })}>
-                    Add text to page {p.number}
+                    Add text to {where}
                   </Button>
                   {blocks.length > 0 && (
                     <Button size="sm" variant={open ? "secondary" : "ghost"} icon={LayoutTemplate} aria-expanded={open} onClick={() => setPlacing(open ? null : p.id)}>
@@ -116,7 +118,7 @@ export function TextsStep({ draft, options, actions, advance, setError }: StepPr
               </div>
               {open && (
                 <div className="min-w-0 sm:col-span-2">
-                  <PagePlacer page={p} blocks={blocks} slots={slots} rtl={rtl} size={size} safeMm={safeMm} kit={kit} book={printed.filter((x) => x.pageId === p.id)}
+                  <PagePlacer page={p} blocks={blocks} slots={slots} rtl={rtl} size={size} safeMm={safeMm} kit={kit} book={printed.filter((x) => x.pageId === p.id)} front={coverFront(draft.story.settings)}
                     onBox={(b, box) => actions.placeText.mutate({ textId: b.id, box }, { onError: fail })} />
                 </div>
               )}

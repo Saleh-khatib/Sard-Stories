@@ -3,7 +3,7 @@
 import { AlertTriangle, CheckCircle2, CircleDashed, X } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useState } from "react";
-import { textPlacement, type Box, type BookPage, type PageSize } from "@/stories/book";
+import { middleOf, textPlacement, type Box, type BookPage, type PageSize } from "@/stories/book";
 import { renderTokens, type SlotValue } from "@/stories/tokens";
 import { previewUrl } from "../scenes/data";
 import { pxPerMm } from "@/stories/text-style";
@@ -17,12 +17,14 @@ type Page = DraftView["pages"][number];
 type Block = DraftView["texts"][number];
 
 /** Where each text of a page goes: pick a text, draw its box on the page, move or resize it, or type its place. */
-export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit, book, onBox: save }: {
+export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit, book, front, onBox: save }: {
   page: Page; blocks: Block[]; slots: Record<string, SlotValue>; rtl: boolean; size: PageSize | null; safeMm: number;
   /** Sets text in its style; null until the styles and fonts are ready. */
   kit: TextKit | null;
   /** The book pages this picture prints on. */
   book: BookPage[];
+  /** Which half of the cover is the front. */
+  front: "left" | "right";
   onBox: (b: Block, box: Box | null) => void;
 }) {
   // A moved box shows where it was put at once; the saved draft replaces it when it comes back.
@@ -40,6 +42,8 @@ export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit,
   const current = blocks.find((b) => b.id === selected) ?? null;
   const where = current ? placement.get(current.id) : null;
   const bookNo = (half: "left" | "right" | null) => book.find((p) => p.half === half)?.number ?? book[0]?.number;
+  const cover = page.layout === "cover";
+  const whereText = (half: "left" | "right" | null) => (cover ? `On the ${half === front ? "front" : "back"} cover.` : `On book page ${bookNo(half)}${half ? `, the ${half} half of the spread` : ""}.`);
   const label = (b: Block) => { const w = renderTokens(wordsOf(b, rtl).words, slots).trim(); return w ? (w.length > 28 ? `${w.slice(0, 28)}…` : w) : "Empty text"; };
 
   if (!blocks.length) return <p className="text-sm text-mute">Add a text to this page first, then place it here.</p>;
@@ -64,7 +68,7 @@ export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit,
       </div>
 
       {kit && (
-        <TextCanvas url={previewUrl(page.url, 2000)} width={page.width} height={page.height} spread={page.layout === "spread"} safe={safe}
+        <TextCanvas url={previewUrl(page.url, 2000)} width={page.width} height={page.height} middle={middleOf(page, size)} safe={safe}
           blocks={blocks.map((b) => { const p = placement.get(b.id); const w = wordsOf(b, rtl); return { id: b.id, words: renderTokens(w.words, slots), style: b.style, rtl: w.rtl, box: b.box, bad: (!!p && (p.crossesFold || !!p.outsideSafe)) || !!fits.get(b.id)?.overflow }; })}
           selected={selected} onSelect={setSelected} onBox={(id, box) => { const b = blocks.find((x) => x.id === id); if (b) onBox(b, box); }}
           kit={kit} perMm={perMm} maxHeight={520} />
@@ -77,12 +81,12 @@ export function PagePlacer({ page, blocks: saved, slots, rtl, size, safeMm, kit,
           ) : (
             <>
               <p>
-                On book page {bookNo(where?.half ?? null)}{where?.half ? `, the ${where.half} half of the spread` : ""}.
+                {whereText(where?.half ?? null)}
                 {!size && <span className="text-mute"> Choose the book’s page size in the Pages step to check the safe margin.</span>}
               </p>
-              {where?.crossesFold && <p className="flex items-center gap-1.5 text-bad"><AlertTriangle className="size-4 shrink-0" aria-hidden />It runs across the fold, so the binding cuts the words in two.</p>}
+              {where?.crossesFold && <p className="flex items-center gap-1.5 text-bad"><AlertTriangle className="size-4 shrink-0" aria-hidden />{cover ? "It runs across the spine, so it wraps round the book's back." : "It runs across the fold, so the binding cuts the words in two."}</p>}
               <FitLine fit={fits.get(current.id)} />
-              {where?.outsideSafe && !where.crossesFold && <p className="flex items-center gap-1.5 text-warn"><AlertTriangle className="size-4 shrink-0" aria-hidden />It is closer than {safeMm} mm to the trim{page.layout === "spread" ? " or the fold" : ""}: keep it inside the dashed lines.</p>}
+              {where?.outsideSafe && !where.crossesFold && <p className="flex items-center gap-1.5 text-warn"><AlertTriangle className="size-4 shrink-0" aria-hidden />It is closer than {safeMm} mm to the trim{page.layout === "spread" ? " or the fold" : cover ? " or the spine" : ""}: keep it inside the dashed lines.</p>}
               <BoxFields box={current.box} page={page} onChange={(b) => onBox(current, b)} />
               <Button size="sm" variant="ghost" icon={X} className="justify-self-start" onClick={() => onBox(current, null)}>Take it off the page</Button>
             </>

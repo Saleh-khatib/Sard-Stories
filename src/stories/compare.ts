@@ -69,7 +69,7 @@ function pageChanges(a: Side, b: Side, pa: Snapshot["pages"][number], pb: Snapsh
   if (pa.number !== pb.number) out.push(`Moved from page ${pa.number} to page ${pb.number}`);
   if (pa.width !== pb.width || pa.height !== pb.height) out.push(`New image, ${pa.width}×${pa.height} → ${pb.width}×${pb.height}`);
   else if (a.pageHash[pa.id] && b.pageHash[pb.id] && a.pageHash[pa.id] !== b.pageHash[pb.id]) out.push("New image, same size");
-  if (pa.layout !== pb.layout) out.push(pb.layout === "spread" ? "Now a spread across two pages" : "Now a single page");
+  if (pa.layout !== pb.layout) out.push(pb.layout === "spread" ? "Now a spread across two pages" : pb.layout === "cover" ? "Now the cover" : "Now a single page");
   if (pa.noCharacters !== pb.noCharacters) out.push(pb.noCharacters ? "Marked as having no one to swap" : "No longer marked as having no one to swap");
 
   const name = (s: Snapshot, z: Snapshot["zones"][number]) => s.characters.find((c) => c.id === z.characterId)?.name ?? `{${z.slotKey}}`;
