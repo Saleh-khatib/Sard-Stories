@@ -31,7 +31,7 @@ const rid = (p: string) => `${p}-${randomBytes(4).toString("hex")}`;
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "story";
 const storiesDir = (root = STORAGE_ROOT) => join(root, "stories");
 const versionDir = (root: string | undefined, storyId: string, n: number) => join(storiesDir(root), storyId, "versions", `v${n}`);
-const versionId = (storyId: string, n: number) => `${storyId}-v${n}`;
+export const versionId = (storyId: string, n: number) => `${storyId}-v${n}`;
 
 export class PublishBlocked extends ValidationError {
   constructor(public problems: Problem[]) {

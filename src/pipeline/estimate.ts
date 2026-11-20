@@ -21,3 +21,27 @@ export function experimentCost(prices: Record<string, Price>, est: EstimateSetti
   }
   return { usd: per * scenes * versions * (1 + est.experimentExtraPct / 100), unpriced };
 }
+
+/** What an order's estimate needs from Settings. */
+export type OrderEstimateSettings = {
+  prices: Record<string, Price>; estimate: EstimateSettings;
+  models: { sceneEdit: string; characterSheet: string; visionJudge: string; featureCard: string };
+  candidates: number; sheetSize: OutputSize; retryPct: number;
+};
+
+/**
+ * Cost of an order before it runs: per personalised character, a feature card and one sheet per age stage its zones
+ * use; per zone, the candidates at the output size its crop needs, each judged once; plus the retry allowance.
+ * `unpriced` names models with no price (not counted), so the screen never shows a made-up $0.00.
+ */
+export function orderEstimate(people: { zones: { size: OutputSize }[]; ageStages: number }[], st: OrderEstimateSettings): { usd: number; zones: number; unpriced: string[] } {
+  const unpriced = new Set<string>();
+  const call = (model: string, size: OutputSize) => { const c = imageCallCost(st.prices, st.estimate, model, size); if (c === null) unpriced.add(model); return c ?? 0; };
+  const text = (model: string) => { const p = st.prices[model]; if (!p) { unpriced.add(model); return 0; } return (st.estimate.inputTokensPerCall * p.inputPerM) / 1e6; };
+  let usd = 0, zones = 0;
+  for (const p of people) {
+    usd += text(st.models.featureCard) + Math.max(1, p.ageStages) * call(st.models.characterSheet, st.sheetSize);
+    for (const z of p.zones) { zones++; usd += st.candidates * (call(st.models.sceneEdit, z.size) + text(st.models.visionJudge)); }
+  }
+  return { usd: usd * (1 + st.retryPct / 100), zones, unpriced: [...unpriced] };
+}

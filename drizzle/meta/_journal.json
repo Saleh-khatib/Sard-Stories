@@ -85,6 +85,13 @@
       "when": 1795155709617,
       "tag": "0011_useful_snowbird",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795160737363,
+      "tag": "0012_silly_nomad",
+      "breakpoints": true
     }
   ]
 }

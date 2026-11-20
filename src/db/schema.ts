@@ -62,6 +62,10 @@ export const orders = sqliteTable("orders", {
   /** Orders keep the exact story version they were made from. */
   storyId: text("story_id"),
   storyVersion: integer("story_version"),
+  /** Who the book is for, as Sard staff took the order. */
+  customerName: text("customer_name"),
+  customerPhone: text("customer_phone"),
+  customerNotes: text("customer_notes"),
 });
 
 export interface SheetRef {
@@ -79,7 +83,11 @@ export const childProfiles = sqliteTable("child_profiles", {
   photoPath: text("photo_path").notNull(),
   featureCard: text("feature_card", { mode: "json" }).$type<Record<string, unknown>>(),
   sheets: text("sheets", { mode: "json" }).$type<Partial<Record<AgeStage, SheetRef>>>().notNull().default({}),
+  /** The photo check when the order was made: what was measured and the warnings the operator saw. */
+  photoCheck: text("photo_check", { mode: "json" }).$type<PhotoCheck>(),
 });
+
+export type PhotoCheck = { width: number; height: number; sharpness: number; faces: number | null; warnings: string[] };
 
 /** One row per generated candidate. Nothing is ever overwritten: a retry or regenerate is a new version. */
 export const sceneRenders = sqliteTable("scene_renders", {

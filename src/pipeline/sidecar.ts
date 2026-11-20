@@ -42,6 +42,20 @@ export async function findHeads(settings: MaskingSettings, png: Buffer, fetchImp
   return { width, height, heads };
 }
 
+/** How many heads are in a photo (boxes only, no masks: quick). For the order form's photo check. */
+export async function countHeads(settings: MaskingSettings, image: Buffer, fetchImpl: typeof fetch = fetch): Promise<number> {
+  const form = new FormData();
+  form.set("image", new Blob([new Uint8Array(image)]), "photo");
+  form.set("score_min", String(settings.headScoreMin));
+  form.set("nms_iou", String(settings.headNmsIou));
+  form.set("min_width_pct", String(settings.headMinWidthPct));
+  form.set("contain_max", String(settings.headContainMax));
+  form.set("with_masks", "false");
+  const res = await fetchImpl(`${settings.sidecarUrl}/heads`, { method: "POST", body: form });
+  if (!res.ok) throw new Error(`Sidecar /heads failed: ${res.status}`);
+  return ((await res.json()) as Raw).heads.length;
+}
+
 /** One identity embedding per box (DINOv2 on the sidecar). Masks (page sized, 1 = head) white out the background before embedding. */
 export async function embedHeads(settings: MaskingSettings, png: Buffer, boxes: number[][], masks?: { data: Uint8Array; width: number; height: number }[], fetchImpl: typeof fetch = fetch): Promise<number[][]> {
   if (!boxes.length) return [];

@@ -112,10 +112,10 @@ export const MaskingSchema = z.object({
   castPagePenalty: z.number().min(0).max(1).default(0.2),
   // Tuning on a handful of tags made matching worse in testing, so it needs this many tagged heads first.
   castTuneMinTagged: z.number().int().min(2).default(40),
-  // Which age sheet a variant uses: up to childMaxYears is the child sheet, up to teenMaxYears the teen sheet, above that the adult sheet.
   // Bringing Cast heads onto a page: a head touching one already there keeps the rest of its mask when at least this share
   // of it is left; less means it is that same head found twice, and it is left out.
   castClipKeepMin: z.number().min(0).max(1).default(0.5),
+  // Which age sheet a variant uses: up to childMaxYears is the child sheet, up to teenMaxYears the teen sheet, above that the adult sheet.
   castChildMaxYears: z.number().int().min(1).default(12),
   castTeenMaxYears: z.number().int().min(2).default(19),
   castProjectionDim: z.number().int().min(8).default(128),
@@ -266,6 +266,17 @@ export const QueueSchema = z.object({
   sceneConcurrency: z.number().int().min(1).max(8).default(2),
 });
 
+export const OrdersSchema = z.object({
+  // The photo check on the order form. Each one warns; the operator decides.
+  photoMinSidePx: z.number().int().min(64).default(600),
+  // Edge contrast (variance of the Laplacian at up to 1024 px). A sharp phone photo measured 96; blurred by 1 px, 42; by 2 px, 14.
+  photoSharpnessMin: z.number().min(0).default(25),
+  // Look for the face with the local head detector (it found a real child's face at 0.95).
+  photoFaceCheck: z.boolean().default(true),
+  // Added to an order's estimate for automatic retries of failed candidates.
+  estimateRetryPct: z.number().min(0).default(30),
+});
+
 export const M1SettingsSchema = z.object({
   version: z.number().int().default(1),
   connection: ConnectionSchema.default(() => ConnectionSchema.parse({})),
@@ -278,10 +289,12 @@ export const M1SettingsSchema = z.object({
   queue: QueueSchema.default(() => QueueSchema.parse({})),
   stories: StoriesSchema.default(() => StoriesSchema.parse({})),
   text: TextSchema.default(() => TextSchema.parse({})),
+  orders: OrdersSchema.default(() => OrdersSchema.parse({})),
 });
 
 export type M1Settings = z.infer<typeof M1SettingsSchema>;
 export type GenerationSettings = z.infer<typeof GenerationSchema>;
 export type MaskingSettings = z.infer<typeof MaskingSchema>;
 export type QaSettings = z.infer<typeof QaSchema>;
+export type OrdersSettings = z.infer<typeof OrdersSchema>;
 
