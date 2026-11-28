@@ -4,9 +4,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../db/client";
 import { dbRecorder } from "../db/recorder";
-import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, storyVersions, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
+import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, stories, storyVersions, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
 import { isPersonZone } from "../db/enums";
 import { buildAgeSheet } from "../pipeline/agesheet";
+import { fillTemplate } from "../pipeline/genai";
 import type { InstanceDef } from "../pipeline/render";
 import { runScene, type SceneOutcome } from "../pipeline/scene";
 import { buildCharacterSheet, type FeatureCard } from "../pipeline/sheet";
@@ -105,6 +106,15 @@ export async function slotOwners(db: Db, orderId: string): Promise<Map<string, s
 
 const nextSheetVersion = (p: Profile) => 1 + Math.max(0, ...Object.values(p.sheets ?? {}).map((x) => x?.version ?? 1), ...(p.sheetHistory ?? []).map((h) => h.version));
 
+/** The sheet style note for an order made from a story with an art style; null falls back to the general note. */
+async function storyStyleNotes(db: Db, orderId: string, settings: M1Settings): Promise<string | undefined> {
+  const [o] = await db.select({ storyId: orders.storyId }).from(orders).where(eq(orders.id, orderId)).limit(1);
+  if (!o?.storyId) return undefined;
+  const [s] = await db.select({ settings: stories.settings }).from(stories).where(eq(stories.id, o.storyId)).limit(1);
+  const style = typeof s?.settings?.artStyle === "string" ? s.settings.artStyle.trim() : "";
+  return style ? fillTemplate(settings.prompts.storyStyleNotes, { art_style: style }) : undefined;
+}
+
 /** Every profile of the order has every sheet it needs, all approved. */
 async function allApproved(db: Db, orderId: string): Promise<boolean> {
   const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
@@ -123,6 +133,7 @@ export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M
   const profiles = (await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId))).filter((p) => !a.tag || p.slotKey === a.tag);
   if (!profiles.length) throw new Error(`Order ${orderId} has no child profile${a.tag ? ` for {${a.tag}}` : ""}`);
   await db.update(orders).set({ status: "sheets" }).where(eq(orders.id, orderId));
+  const styleNotes = await storyStyleNotes(db, orderId, settings);
   const sceneRows = await orderScenesRows(db, orderId);
   const inst = sceneRows.length ? await db.select().from(instances).where(inArray(instances.sceneId, sceneRows.map((s) => s.id))) : [];
   const owners = await slotOwners(db, orderId);
@@ -140,7 +151,7 @@ export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M
       // Style references: the first pages this child appears on, else the order's first pages.
       const withMe = sceneRows.filter((s) => mine.some((i) => i.sceneId === s.id));
       const refs = await Promise.all((withMe.length ? withMe : sceneRows).slice(0, 2).map((s) => readFile(s.originalPath)));
-      const built = await buildCharacterSheet(client, { data: photo, mimeType: profile.photoPath.endsWith(".png") ? "image/png" : "image/jpeg" }, refs, settings, card ?? undefined);
+      const built = await buildCharacterSheet(client, { data: photo, mimeType: profile.photoPath.endsWith(".png") ? "image/png" : "image/jpeg" }, refs, settings, card ?? undefined, styleNotes);
       card = built.featureCard;
       const p = sheetPath(orderId, profile.slotKey, "child", version, root);
       await writeFile(p, built.sheet.png);

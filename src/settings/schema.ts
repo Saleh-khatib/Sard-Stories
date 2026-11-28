@@ -208,6 +208,8 @@ export const PromptsSchema = z.object({
       "Rewrite the user's idea as one detailed, specific prompt for an image generation model. Keep every requirement the user gave, add concrete visual detail (subject, setting, lighting, composition, style), and do not add text, logos or watermarks. Return JSON with a single field: prompt.",
     ),
   styleNotes: z.string().default("soft children's picture-book illustration, clean outlines, warm colours"),
+  /** The sheet's style note for a story with an art style, so sheets match its pages instead of the general note. */
+  storyStyleNotes: z.string().default("{art_style} illustration, exactly like the reference pages: the same level of realism, proportions, brushwork, shading and lighting, not simplified into flat cartoon shapes"),
 });
 
 /** The choices the Create Story wizard offers. Lists, so adding an art style or a language needs no code change. */

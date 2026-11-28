@@ -59,6 +59,10 @@ describe("order flow: sheets, gate 1 and generation per character", () => {
     let [p] = await db.select().from(childProfiles).where(eq(childProfiles.orderId, o.id));
     expect(p!.sheets.child).toMatchObject({ approved: false, version: 1, path: join(root, "orders", o.id, "sheets", "hero", "child-v1.png") });
     expect((await db.select().from(orders).where(eq(orders.id, o.id)))[0]!.status).toBe("approve");
+    // The sheet is drawn in the story's own art style, not the general style note.
+    const sheetPrompt = calls.find((c) => c.kind === "image")!.prompt;
+    expect(sheetPrompt).toContain("Cartoon illustration, exactly like the reference pages");
+    expect(sheetPrompt).not.toContain(settings.prompts.styleNotes);
     await expect(runSceneForOrder({ db, client, settings, orderId: o.id, sceneId: page1(storyId), root })).rejects.toThrow(/not approved/);
     const firstCost = await orderCost(db, o.id);
 
