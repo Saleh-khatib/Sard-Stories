@@ -78,7 +78,10 @@ function buildPdf(): Buffer {
     `/Figure <</MCID 1>> BDC q ${W} 0 0 ${H} 0 0 cm /Im2 Do Q EMC`,
     "q 1 0 0 rg 1600 650 80 60 re f Q",
     "/P <</MCID 2>> BDC BT /F2 20 Tf 1 1 1 rg 100 300 Td (She sat by the window) Tj 0 -28 Td (watching the stars.) Tj ET EMC",
-    "/P <</MCID 3>> BDC BT /F2 20 Tf 1 1 1 rg 100 216 Td (The end.) Tj ET EMC",
+    // "The end." with Canva's outline effect: the same letters stroked as paths right after the words.
+    "/P <</MCID 3>> BDC BT /F2 20 Tf 1 1 1 rg 100 216 Td (The end.) Tj ET q 90 206 200 40 re W n 0 0 0 RG 6 w q 100 220 m 140 220 l S Q q 150 220 m 190 220 l S Q Q EMC",
+    // A stroked shape that is part of the art (not after words): it stays.
+    "q 0 0 0 RG 6 w q 1500 100 m 1650 100 l S Q q 1500 140 m 1650 140 l S Q Q",
     "/Artifact BMC q /G0 gs BT /F1 40 Tf 0 0 0 rg 1000 300 Td (Look!) Tj ET Q EMC",
     "/Artifact BMC q 180 0 0 70 980 285 cm /Fx2 Do Q EMC",
     "/P <</MCID 4>> BDC BT /F1 40 Tf 1 1 1 rg 1000 300 Td (Look!) Tj ET EMC",
@@ -154,7 +157,12 @@ describe("reading a designer's PDF", () => {
       // Where the words (and the title's glow picture) were, the art shows through.
       const words = i === 0 ? at(300, H - 415) : at(150, H - 290);
       words.forEach((c, k) => expect(Math.abs(c - base[k]!)).toBeLessThan(12));
-      if (i === 1) expect(at(1640, H - 680)).toEqual([255, 0, 0]);
+      if (i === 1) {
+        expect(at(1640, H - 680)).toEqual([255, 0, 0]);
+        // The outline of "The end." is gone with its words; the art's own strokes stay.
+        at(120, H - 220).forEach((c, k) => expect(Math.abs(c - base[k]!)).toBeLessThan(12));
+        expect(Math.max(...at(1575, H - 100))).toBeLessThan(120); // dark line on the blue art (max channel 200)
+      }
     }
     await doc.close();
   });

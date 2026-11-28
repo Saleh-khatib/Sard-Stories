@@ -87,11 +87,47 @@ type Font = { name?: string; loadedName?: string; fontMatrix?: number[]; ascent?
 export type RenderPlan = { scale: number; width: number; height: number; offsetX: number; offsetY: number };
 
 const TEXT_OPS = new Set<number>([OPS.showText, OPS.showSpacedText, OPS.nextLineShowText, OPS.nextLineSetSpacingShowText]);
+const STROKE_COLOUR = new Set<number>([OPS.setStrokeRGBColor, OPS.setStrokeGray, OPS.setStrokeCMYKColor, OPS.setStrokeColor, OPS.setStrokeColorN]);
+const FILL_COLOUR = new Set<number>([OPS.setFillRGBColor, OPS.setFillGray, OPS.setFillCMYKColor, OPS.setFillColor, OPS.setFillColorN]);
+const NOT_OUTLINE = new Set<number>([OPS.beginText, OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintFormXObjectBegin, OPS.shadingFill, ...FILL_COLOUR]);
+
+/**
+ * A text's outline effect: right after the words end, a saved group that sets a stroke colour and only strokes
+ * the letters as paths (Canva's "outline" text). With the words left out of the art, the outline would stay behind
+ * as hollow letters, so these steps are left out too. The filter is asked about each step in order, on the list
+ * pdf.js draws from (which can arrive in parts), and answers whether to leave the step out.
+ */
+export function textOutlineFilter(): (k: number, fnArray: number[]) => boolean {
+  let depth = 0;
+  const isOutline = (fnArray: number[], k: number) => {
+    let d = 0, paths = 0, stroke = false;
+    for (let j = k; j < fnArray.length; j++) {
+      const f = fnArray[j]!;
+      if (f === OPS.save) d++;
+      else if (f === OPS.restore && --d === 0) return stroke && paths >= 2;
+      else if (NOT_OUTLINE.has(f)) return false;
+      else if (STROKE_COLOUR.has(f)) stroke = true;
+      else if (f === OPS.constructPath) paths++;
+    }
+    // The group is not all here yet: decide from its start.
+    return stroke;
+  };
+  return (k, fnArray) => {
+    const f = fnArray[k]!;
+    if (depth > 0) {
+      if (f === OPS.save) depth++;
+      else if (f === OPS.restore) depth--;
+      return true;
+    }
+    if (f === OPS.save && fnArray[k - 1] === OPS.endText && isOutline(fnArray, k)) { depth = 1; return true; }
+    return false;
+  };
+}
 
 export type PdfDoc = {
   sheets: number;
   /**
-   * The sheet drawn by pdf.js with its letters and the given pictures (by `seq`) left out: shapes, colour fills,
+   * The sheet drawn by pdf.js with its letters, their outline effects and the given pictures (by `seq`) left out: shapes, colour fills,
    * gradients and pictures, as the designer's tool exported them. Raw RGBA.
    */
   render: (index: number, plan: RenderPlan, skipImages: Set<number>) => Promise<Pixels>;
@@ -138,11 +174,12 @@ export async function openPdf(data: Uint8Array): Promise<PdfDoc> {
       const viewport = p.getViewport({ scale: plan.scale, offsetX: plan.offsetX, offsetY: plan.offsetY });
       // The filter is asked about each step in order; count the pictures as they come.
       let seq = -1, last = -1;
+      const outline = textOutlineFilter();
       await p.render({
         canvasContext: made.context as never, canvas: made.canvas as never, viewport, background: "#ffffff",
         operationsFilter: (k: number, ol: { fnArray: number[]; argsArray: unknown[] }) => {
           const fn = ol.fnArray[k]!;
-          if (TEXT_OPS.has(fn)) return false;
+          if (outline(k, ol.fnArray) || TEXT_OPS.has(fn)) return false;
           if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
             if (k > last) { seq++; last = k; }
             return !skip.has(seq);
