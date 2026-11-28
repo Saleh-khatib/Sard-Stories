@@ -2,6 +2,7 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { isPersonZone } from "../db/enums";
 import { childProfiles, instances, orderScenes, orders, scenes, stories, type PhotoCheck } from "../db/schema";
 import { snapBox } from "../pipeline/crop";
 import { orderEstimate } from "../pipeline/estimate";
@@ -45,7 +46,7 @@ export function orderSlots(snap: Snapshot, settings: M1Settings): OrderSlot[] {
       return { size: chooseOutputSize(b.width, b.height, settings.generation) };
     });
     return { tag: c.tag, name: c.name, role: c.role, personalise: personaliseOf(c.role, c.personalise), gender: c.gender, allowedGenders: c.allowedGenders, nameMaxLength: c.nameMaxLength,
-      zones: sizes, ageStages: new Set(zones.filter((z) => z.kind === "character").map((z) => z.ageStage)).size };
+      zones: sizes, ageStages: new Set(zones.filter((z) => isPersonZone(z.kind)).map((z) => z.ageStage)).size };
   });
 }
 

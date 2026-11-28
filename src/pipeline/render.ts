@@ -43,14 +43,17 @@ export interface Recorder {
 
 export interface InstanceDef {
   id: string;
-  kind: "character" | "art_text";
+  /** added_person paints a new person from the order into the masked background, where no one is drawn. */
+  kind: "character" | "art_text" | "added_person";
   view: View;
   ageStage: AgeStage;
   mask: Buffer;
   originalWords?: string;
   newWordsTemplate?: string;
+  /** Where the person stands, in words (the zone's anchor), for an added person. */
+  anchor?: string;
   /** The child this zone becomes, when an order personalises more than one character; otherwise the context's child. */
-  person?: Pick<InstanceCtx, "sheets" | "featureCard" | "child">;
+  person?: Pick<InstanceCtx, "sheets" | "featureCard" | "child" | "photo">;
 }
 
 export interface InstanceCtx {
@@ -59,6 +62,8 @@ export interface InstanceCtx {
   schedule: Schedule;
   original: Buffer;
   sheets: Partial<Record<AgeStage, Buffer>>;
+  /** The person's own photo: the identity reference for an added person when Settings choose it over the sheet. */
+  photo?: Buffer;
   featureCard: FeatureCard;
   /** `tag` is the character the child replaces, so art text written with its token ({dana}) reads the child's name too. */
   child: { name: string; gender: string; tag?: string };
@@ -101,6 +106,9 @@ function buildPrompt(inst: InstanceDef, ctx: InstanceCtx, expected: string | nul
     return fillTemplate(p.artText, { old_words: inst.originalWords ?? "", new_words: expected ?? "" }) + hint;
   }
   const vars = { ...featureVars(ctx.featureCard, ctx.settings), name: ctx.child.name, gender: ctx.child.gender, view: inst.view };
+  if (inst.kind === "added_person") {
+    return fillTemplate(p.addPerson, { ...vars, stage_desc: p.ageStageDesc[inst.ageStage], anchor: inst.anchor?.trim() || p.addPersonAnchor }) + hint;
+  }
   return `${fillTemplate(promptFor(inst.view, ctx.settings), vars)}\n${p.ageStageLine[inst.ageStage]}${hint}`;
 }
 
@@ -126,8 +134,12 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
   const origCrop = await extractPng(ctx.original, box);
   const sharpnessBaseline = await sharpnessRatio(origCrop, maskCrop, box.width, box.height, settings.masking);
   const outlined = await outlineCrop(origCrop, maskCrop, box.width, box.height);
-  const sheet = ctx.sheets[inst.ageStage] ?? ctx.sheets.child;
-  if (inst.kind === "character" && !sheet) throw new Error(`No character sheet for age stage "${inst.ageStage}"`);
+  const usePhoto = inst.kind === "added_person" && settings.generation.addedPersonReference === "photo" && !!ctx.photo;
+  // The identity reference the model and the judge see: the age sheet, or for an added person the photo, so the
+  // model paints them in the scene's own style instead of copying the sheet's flat drawing.
+  const sheet = usePhoto ? ctx.photo : ctx.sheets[inst.ageStage] ?? ctx.sheets.child;
+  const person = inst.kind !== "art_text";
+  if (person && !sheet) throw new Error(`No character sheet for age stage "${inst.ageStage}"`);
   const expected = expectedWords(inst, ctx.child);
   if (inst.kind === "art_text" && !expected) throw new Error(`Art text instance ${inst.id} has no new-words template`);
 
@@ -139,7 +151,7 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
 
   for (let version = 1; version <= rounds; version++) {
     const prompt = buildPrompt(inst, ctx, expected, hint);
-    const parts = [imagePart(origCrop), imagePart(outlined), ...(inst.kind === "character" && sheet ? [imagePart(sheet)] : []), { text: prompt }];
+    const parts = [imagePart(origCrop), imagePart(outlined), ...(person && sheet ? [imagePart(sheet)] : []), { text: prompt }];
     const gens = await generateCandidates(ctx.client, settings, {
       model: settings.models.sceneEdit,
       parts,
@@ -163,9 +175,9 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
         let vision: QaScores["vision"] = null;
         let visionError: string | null = null;
         let ocr: QaScores["ocr"] = null;
-        if (inst.kind === "character") {
+        if (person) {
           try {
-            const j = await ctx.schedule(() => visionJudge(ctx.client, { sheet: sheet as Buffer, originalCrop: origCrop, editedCrop: compCrop, featureCard: ctx.featureCard, view: inst.view }, settings));
+            const j = await ctx.schedule(() => visionJudge(ctx.client, { sheet: sheet as Buffer, originalCrop: origCrop, editedCrop: compCrop, featureCard: ctx.featureCard, view: inst.view, note: inst.kind === "added_person" ? settings.prompts.judgeAddedPerson : undefined }, settings));
             vision = j.result;
             extra += j.costUsd;
           } catch (e) {
@@ -191,7 +203,7 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
           visionError,
           ocr,
         };
-        const verdict = verdictFor(inst.kind, qa, settings.qa);
+        const verdict = verdictFor(person ? "character" : "art_text", qa, settings.qa);
         return { gen, status: verdict.pass ? "ok" : "failed_qa", verdict, qa, compositeCrop: compCrop, costUsd: gen.costUsd + extra };
       }),
     );
@@ -225,7 +237,7 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
         costUsd: ev.costUsd,
         ms: ev.gen.ms,
         selected: false,
-        inputs: { kind: inst.kind, view: inst.view, ageStage: inst.ageStage, model: settings.models.sceneEdit, requestedSize: ev.gen.attempts.at(-1)?.size ?? null, cropBox: box, cropSha: sha(origCrop), sheetSha: sheet ? sha(sheet) : null, promptSha: sha(prompt), prompt, attempts: ev.gen.attempts, expectedText: expected },
+        inputs: { kind: inst.kind, reference: person ? (usePhoto ? "photo" : "sheet") : null, view: inst.view, ageStage: inst.ageStage, model: settings.models.sceneEdit, requestedSize: ev.gen.attempts.at(-1)?.size ?? null, cropBox: box, cropSha: sha(origCrop), sheetSha: sheet ? sha(sheet) : null, promptSha: sha(prompt), prompt, attempts: ev.gen.attempts, expectedText: expected },
         promptVersion: `${settings.version}:${sha(prompt)}`,
         settingsVersion: settings.version,
       });

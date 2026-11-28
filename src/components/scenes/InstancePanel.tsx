@@ -14,12 +14,14 @@ export const emptyDraft = (slotKey = "hero"): Draft => ({ kind: "character", slo
 /** Who a character instance can be: a person (any age) or one of their ages, from the story's cast. */
 export type CastOption = { id: string; label: string; tag: string; stage: string | null };
 
-const KIND_LABEL: Record<Kind, string> = { character: "Character", art_text: "Art text", fixed_person: "Fixed person" };
+const KIND_LABEL: Record<Kind, string> = { character: "Character", added_person: "Added person", art_text: "Art text", fixed_person: "Fixed person" };
+const SHORT_LABEL: Record<Kind, string> = { character: "Character", added_person: "Added", art_text: "Art text", fixed_person: "Fixed" };
 
 export function instanceLabel(i: InstRow, castLabel: (tag: string, stage: string) => string | null): string {
   if (i.kind === "art_text") return `Art text “${i.originalWords ?? ""}”`;
   if (i.kind === "fixed_person") return "Fixed person";
-  return `${castLabel(i.slotKey, i.ageStage) ?? i.slotKey} · ${i.ageStage} · ${i.view}`;
+  const who = `${castLabel(i.slotKey, i.ageStage) ?? i.slotKey} · ${i.ageStage}`;
+  return i.kind === "added_person" ? `${who} · added` : `${who} · ${i.view}`;
 }
 
 type Props = {
@@ -79,8 +81,9 @@ export function InstancePanel(p: Props) {
 
       <section aria-label={p.selected === "new" ? "New zone" : "Edit zone"} className="grid gap-3 border-t border-line pt-4">
         <h3 className="text-sm font-semibold">{p.selected === "new" ? "New zone" : "Edit zone"}</h3>
-        <Segmented id="kind" label="Zone kind" value={d.kind} onChange={(k) => set({ kind: k })} options={(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ value: k, label: k === "fixed_person" ? "Fixed" : KIND_LABEL[k] }))} className="w-full" />
+        <Segmented id="kind" label="Zone kind" value={d.kind} onChange={(k) => set({ kind: k })} options={(Object.keys(KIND_LABEL) as Kind[]).map((k) => ({ value: k, label: SHORT_LABEL[k] }))} className="w-full" />
         {d.kind === "fixed_person" && <p className="text-xs text-mute">A real person who must never change (a teammate, a coach). No edit mask may touch this one.</p>}
+        {d.kind === "added_person" && <p className="text-xs text-mute">A family member the art does not have (a sister, a grandparent). Mark empty background where they will stand, head to feet; the model paints them in from the order's photo of them.</p>}
 
         {d.kind !== "fixed_person" && (p.cast ? (
           <Field label="Character" hint={p.cast.length ? undefined : "Add a character first."}>
@@ -95,6 +98,9 @@ export function InstancePanel(p: Props) {
           </Field>
         ))}
 
+        {d.kind === "added_person" && (
+          <Field label="Age stage"><select className={cn(fieldCls, "w-full font-normal")} value={d.ageStage} onChange={(e) => set({ ageStage: e.target.value })}>{AGE_STAGES.map((a) => <option key={a}>{a}</option>)}</select></Field>
+        )}
         {d.kind === "character" && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Age stage"><select className={cn(fieldCls, "w-full font-normal")} value={d.ageStage} onChange={(e) => set({ ageStage: e.target.value })}>{AGE_STAGES.map((a) => <option key={a}>{a}</option>)}</select></Field>

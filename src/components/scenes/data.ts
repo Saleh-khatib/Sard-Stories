@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../cast/data";
 import { notifyStoryChanged } from "../story-context";
 
-export type Kind = "character" | "art_text" | "fixed_person";
+export type Kind = "character" | "art_text" | "fixed_person" | "added_person";
 export type Preview = { box: { left: number; top: number; width: number; height: number; ratio: string }; cropWidth: number; cropHeight: number; outputSize: string };
 export type PageRow = { pageId: string; number: number; width: number; height: number; url: string; sceneId: string | null; characters: number; fixedPeople: number; taggedHeads: number };
 export type SceneRow = { id: string; name: string; width: number; height: number; url: string | null; instances: number; fixedPeople: number; storyPageId: string | null };

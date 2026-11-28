@@ -53,6 +53,8 @@ export const GenerationSchema = z.object({
   topP: z.number().min(0).max(1).default(0.95),
   seed: z.number().int().nullable().default(null),
   candidates: z.number().int().min(1).max(4).default(3),
+  /** What shows an added person's identity to the model: their photo (paints them in the scene's style) or their sheet. */
+  addedPersonReference: z.enum(["photo", "sheet"]).default("photo"),
   concurrency: z.number().int().min(1).max(16).default(4),
   sizeRule: z
     .object({
@@ -150,6 +152,17 @@ export const PromptsSchema = z.object({
     .string()
     .default(
       "Image 1 is an illustration crop. Image 2 is the same crop with the area to edit outlined in red. Image 3 is the character sheet of the new child ({name}, {gender}). Replace the hero's head and neck inside the red outline with the back of the child's head from the sheet, seen from BEHIND, in exactly the same art style, line weight, shading and lighting. Hair: {hair_color}, {hair_style}. Skin tone of the neck: {skin_tone}. No face may be visible. Do not change anything outside the red outline. Image 2 is only a guide: the red line must NOT appear anywhere in your output. The original character's brown hair must be removed completely: no strand of the old hair may remain, and wherever the old hair or head was but the new head does not cover it, paint the surrounding background (sky, leaves, trees) so it continues naturally. Do not add extra faces or text.",
+    ),
+  addPerson: z
+    .string()
+    .default(
+      "Image 1 is a crop of a painted illustration. Image 2 is the same crop with an area outlined in red. Image 3 shows who {name} ({gender}) is: a photo or a character sheet. Paint {name} into the scene inside the red outline as one more member of the family: {stage_desc}, shown full length from head to feet, standing, facing the viewer and smiling, relaxed. Centre {name} in the red outline with the whole body, from the top of the hair to the feet, inside it. Where: {anchor}. Use image 3 ONLY for who {name} is: face, hair ({hair_color}, {hair_style}), skin ({skin_tone}) and eyes ({eyes}). Do NOT copy image 3's drawing style, lighting, clothes or background: draw {name} exactly the way the people already in image 1 are drawn, with the same level of realism, body proportions, brush texture, soft painted edges and colour grading, so nobody could tell {name} was added. Match the scene's light: the same direction, warmth and rim light as on the nearby people, the same atmospheric softness for {name}'s distance from the viewer, and a soft ground shadow falling the same way as theirs. Make {name} as tall as the people beside allow for {name}'s age, with {name}'s feet resting on the ground at the same level as theirs. Simple everyday clothes in colours that suit the scene. Wherever {name} does not stand inside the red outline, keep the background as it is. Do not change anything outside the red outline and do not change any other person. Image 2 is only a guide: the red line must NOT appear anywhere in your output. Do not add any other people, faces or text.",
+    ),
+  addPersonAnchor: z.string().default("standing beside the other people in the scene"),
+  judgeAddedPerson: z
+    .string()
+    .default(
+      "This person was newly painted into the scene, where no one stood before. Image 1 shows who the person is (a photo or a character sheet); likeness compares the new person with it. styleMatch compares how the new person is drawn with how the OTHER people and the background in image 3 are drawn (realism, proportions, brushwork, lighting, shadows), never with image 1: a flat cartoon figure on a painted scene, a missing or wrong ground shadow, a figure cut off by a straight edge, or a figure that looks pasted on scores 3 or less and must not pass.",
     ),
   featureCard: z
     .string()

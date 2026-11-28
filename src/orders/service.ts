@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Db } from "../db/client";
 import { dbRecorder } from "../db/recorder";
 import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, storyVersions, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
+import { isPersonZone } from "../db/enums";
 import { buildAgeSheet } from "../pipeline/agesheet";
 import type { InstanceDef } from "../pipeline/render";
 import { runScene, type SceneOutcome } from "../pipeline/scene";
@@ -127,7 +128,7 @@ export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M
   const owners = await slotOwners(db, orderId);
 
   for (const profile of profiles) {
-    const mine = inst.filter((i) => i.kind === "character" && owners.get(i.slotKey) === profile.slotKey);
+    const mine = inst.filter((i) => isPersonZone(i.kind) && owners.get(i.slotKey) === profile.slotKey);
     const needed = new Set<AgeStage>(["child", ...mine.map((i) => i.ageStage)]);
     const sheets: Partial<Record<AgeStage, SheetRef>> = { ...profile.sheets };
     let card = profile.featureCard as FeatureCard | null;
@@ -217,7 +218,7 @@ export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; setting
     if (unapproved.length) throw new Error(`Character sheet of ${profile.name} not approved (${unapproved.join(", ")}): the operator must approve it before generation`);
     const sheets: Partial<Record<AgeStage, Buffer>> = {};
     for (const stage of AGE_STAGES) if (refs[stage]) sheets[stage] = await readFile((refs[stage] as SheetRef).path);
-    people.set(tag, { sheets, featureCard: profile.featureCard as unknown as FeatureCard, child: { name: profile.name, gender: profile.gender, tag } });
+    people.set(tag, { sheets, photo: await readFile(profile.photoPath), featureCard: profile.featureCard as unknown as FeatureCard, child: { name: profile.name, gender: profile.gender, tag } });
   }
 
   const defs: InstanceDef[] = [];
@@ -226,7 +227,7 @@ export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; setting
     const owner = owners.get(r.slotKey);
     if (r.kind === "fixed_person") { fixedMasks.push({ id: r.id, mask: await readFile(r.maskPath) }); continue; }
     if (!owner) continue; // a character this order keeps as drawn
-    defs.push({ id: r.id, kind: r.kind === "art_text" ? "art_text" : "character", view: r.view, ageStage: r.ageStage, mask: await readFile(r.maskPath), originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined, person: people.get(owner) });
+    defs.push({ id: r.id, kind: r.kind === "art_text" || r.kind === "added_person" ? r.kind : "character", view: r.view, ageStage: r.ageStage, mask: await readFile(r.maskPath), originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined, anchor: r.anchor ?? undefined, person: people.get(owner) });
   }
 
   const first = [...people.values()][0];

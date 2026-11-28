@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useStoryDetail } from "@/components/cast/data";
+import { isPersonZone } from "@/db/enums";
 import { people } from "@/components/cast/model";
 import { MASK_COLOR, cachedTint, exportMaskPng, forgetMask, isEmpty, replay, type Op, type Pt, type Tool } from "@/components/tag/mask";
 import { castColour, castVar } from "@/lib/colors";
@@ -74,7 +75,7 @@ export function SceneEditor({ storyId, sceneId, msg, setMsg, grid, fold, zoneFie
     ? p.ages.map((a) => ({ id: a.id, label: a.name, tag: p.person.tag, stage: a.ageStage ?? "child" }))
     : [{ id: p.person.id, label: `${p.person.name}${p.person.role ? ` (${p.person.role})` : ""}`, tag: p.person.tag, stage: null }])) : null), [linked, persons]);
   const castLabel = useCallback((tag: string, stage: string) => castOptions?.find((o) => o.tag === tag && (o.stage === null || o.stage === stage))?.label ?? null, [castOptions]);
-  const colourIndex = useCallback((i: InstRow, n: number) => { const k = i.kind === "character" ? persons.findIndex((p) => p.person.tag === i.slotKey) : -1; return k >= 0 ? k : persons.length + n; }, [persons]);
+  const colourIndex = useCallback((i: InstRow, n: number) => { const k = isPersonZone(i.kind) ? persons.findIndex((p) => p.person.tag === i.slotKey) : -1; return k >= 0 ? k : persons.length + n; }, [persons]);
 
   const [selected, setSelected] = useState<string | "new">("new");
   const [draft, setDraft] = useState<Draft>(emptyDraft());
@@ -162,7 +163,7 @@ export function SceneEditor({ storyId, sceneId, msg, setMsg, grid, fold, zoneFie
     if (isEmpty(mask)) return setMsg({ ok: false, text: "The zone is empty. Draw it, click a head or paint the area first." });
     setMsg(null);
     const meta: Record<string, unknown> = { id: draft.id, kind: draft.kind, slotKey: draft.slotKey, ageStage: draft.ageStage, view: draft.view, originalWords: draft.originalWords, newWordsTemplate: draft.newWordsTemplate };
-    if (zoneFields || draft.castId) Object.assign(meta, { castId: draft.kind === "character" ? draft.castId ?? null : null });
+    if (zoneFields || draft.castId) Object.assign(meta, { castId: isPersonZone(draft.kind) ? draft.castId ?? null : null });
     if (zoneFields) Object.assign(meta, { anchor: draft.anchor ?? "", visibleFeatures: draft.kind === "character" ? draft.visibleFeatures ?? { face: true, hair: true, neck: true, ears: true } : null });
     saveInst.mutate({ sceneId: d.scene.id, meta, mask: await exportMaskPng(mask) }, {
       onSuccess: (r) => {

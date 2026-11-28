@@ -84,6 +84,39 @@ describe("runScene", () => {
     expect(before.equals(after)).toBe(false);
   });
 
+  it("paints an added person into empty background with the add prompt, the sheet and the vision judge", async () => {
+    const { original } = await collage();
+    const { client, calls } = await fakeClient();
+    const rec = memRecorder();
+    const sister: InstanceDef = { id: "sister", kind: "added_person", view: "front", ageStage: "teen", mask: await rectMask(600, 200, 120, 300), anchor: "to the right of her mother" };
+    const out = await runScene(await ctxFor(testSettings({ candidates: 1 }), client, rec, await sheet()), { id: "s", original, instances: [sister], fixedMasks: [] });
+    expect(out.status).toBe("done");
+    expect(out.outsideUnionIdentical).toBe(true);
+    const prompt = rec.records[0]?.inputs.prompt as string;
+    expect(prompt).toContain("Paint");
+    expect(calls.find((c) => c.kind === "judge")?.prompt).toContain("newly painted");
+    expect(prompt).toContain("to the right of her mother");
+    expect(prompt).toContain("a teenager");
+    expect(prompt).not.toContain("Replace the hero");
+    expect(rec.records[0]?.inputs.sheetSha).toBeTruthy();
+    expect(calls.filter((c) => c.kind === "judge")).toHaveLength(1);
+    expect(calls.filter((c) => c.kind === "ocr")).toHaveLength(0);
+  });
+
+  it("shows an added person by their photo when Settings say so, and by the sheet otherwise", async () => {
+    const { original } = await collage();
+    const sister: InstanceDef = { id: "sister", kind: "added_person", view: "front", ageStage: "teen", mask: await rectMask(600, 200, 120, 300) };
+    for (const ref of ["photo", "sheet"] as const) {
+      const { client } = await fakeClient();
+      const rec = memRecorder();
+      const settings = testSettings({ candidates: 1 });
+      settings.generation.addedPersonReference = ref;
+      const ctx = { ...(await ctxFor(settings, client, rec, await sheet())), photo: await solid(200, 300, [90, 60, 40]) };
+      await runScene(ctx, { id: "s", original, instances: [sister], fixedMasks: [] });
+      expect(rec.records[0]?.inputs.reference).toBe(ref);
+    }
+  });
+
   it("retries as a new version with the failure reasons as a hint, then passes", async () => {
     const { original, a } = await collage();
     const { client, calls } = await fakeClient({ judgePass: (n) => n >= 2 });

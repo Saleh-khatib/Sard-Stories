@@ -31,7 +31,7 @@ const JUDGE_SCHEMA = {
 
 export async function visionJudge(
   client: GoogleGenAI,
-  input: { sheet: Buffer; originalCrop: Buffer; editedCrop: Buffer; featureCard: FeatureCard; view: string },
+  input: { sheet: Buffer; originalCrop: Buffer; editedCrop: Buffer; featureCard: FeatureCard; view: string; /** Extra instructions for this kind of zone. */ note?: string },
   settings: M1Settings,
 ): Promise<{ result: JudgeResult; costUsd: number }> {
   const max = settings.generation.maxInlineBytes;
@@ -43,7 +43,7 @@ export async function visionJudge(
   const prompt = fillTemplate(settings.prompts.judge, {
     feature_card: JSON.stringify(input.featureCard),
     view: input.view,
-  });
+  }) + (input.note ? `\n${input.note}` : "");
   const r = await generateJson<JudgeResult>(client, settings, {
     model: settings.models.visionJudge,
     parts: [imagePart(s), imagePart(o), imagePart(e), { text: prompt }],

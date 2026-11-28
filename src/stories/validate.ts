@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../db/client";
+import { isPersonZone } from "../db/enums";
 import { castMembers, headDetections, instances, scenes, stories, storyPages, storyTexts } from "../db/schema";
 import { StoriesSchema, type TextLook, type TextStyle } from "../settings/schema";
 import { brokenSpreads, fitLayout, middleOf, shapeOf, storyPageSize, textPlacement, type Layout } from "./book";
@@ -51,9 +52,9 @@ export async function publishCheck(db: Db, storyId: string, book: { shapeToleran
   const mapping: PageMapping[] = pages.map((p) => {
     const scene = working.find((s) => s.storyPageId === p.id);
     const mine = scene ? zones.filter((z) => z.sceneId === scene.id) : [];
-    const charZones = mine.filter((z) => z.kind === "character").length;
+    const charZones = mine.filter((z) => isPersonZone(z.kind)).length;
     for (const z of mine) {
-      if (z.kind === "character" && !z.castId && !tags.has(z.slotKey)) problems.push({ code: "unlinked-zone", page: p.number, message: `Page ${p.number}: a zone is not linked to a character.` });
+      if (isPersonZone(z.kind) && !z.castId && !tags.has(z.slotKey)) problems.push({ code: "unlinked-zone", page: p.number, message: `Page ${p.number}: a zone is not linked to a character.` });
     }
     let reason: string | null = null;
     if (story.detectedAt) {
