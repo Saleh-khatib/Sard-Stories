@@ -57,6 +57,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   // The Create Story wizard is a focused, full-screen task: no navigation behind it.
   if (/^\/stories\/(new|[^/]+\/edit)(\/|$)/.test(path)) return <><SkipLink />{children}</>;
+  // A book laid out for print: only its pages, nothing around them.
+  if (/^\/orders\/[^/]+\/print\/?$/.test(path)) return <>{children}</>;
 
   return (
     <div className="min-h-dvh md:grid md:grid-cols-[240px_1fr]">

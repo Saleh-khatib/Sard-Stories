@@ -1,13 +1,14 @@
 import type { GoogleGenAI } from "@google/genai";
 import { and, eq, inArray } from "drizzle-orm";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Db } from "../db/client";
 import { dbRecorder } from "../db/recorder";
 import { AGE_STAGES, childProfiles, instances, orderScenes, orders, sceneRenders, sceneResults, scenes, stories, storyVersions, type AgeStage, type InstanceKind, type SheetRef, type View } from "../db/schema";
 import { isPersonZone } from "../db/enums";
 import { buildAgeSheet } from "../pipeline/agesheet";
 import { fillTemplate } from "../pipeline/genai";
+import { growHairMask, isLongHair } from "../pipeline/hairmask";
 import type { InstanceDef } from "../pipeline/render";
 import { runScene, type SceneOutcome } from "../pipeline/scene";
 import { buildCharacterSheet, type FeatureCard } from "../pipeline/sheet";
@@ -76,7 +77,9 @@ async function refreshOrder(db: Db, orderId: string): Promise<void> {
   const latest = new Map<string, (typeof results)[number]>();
   for (const r of results) latest.set(r.sceneId, r);
   const all = rows.every((s) => latest.has(s.id));
-  const status = !all ? "running" : [...latest.values()].some((r) => r.status === "error") ? "error" : [...latest.values()].some((r) => r.status === "flagged") ? "flagged" : "done";
+  // Only the order's current scenes count: results for scenes it no longer links (an older story version) are history.
+  const current = rows.map((s) => latest.get(s.id)).filter((r): r is NonNullable<typeof r> => !!r);
+  const status = !all ? "running" : current.some((r) => r.status === "error") ? "error" : current.some((r) => r.status === "flagged") ? "flagged" : "done";
   await db.update(orders).set({ status, actualCost: await orderCost(db, orderId) }).where(eq(orders.id, orderId));
 }
 
@@ -89,19 +92,65 @@ type Profile = typeof childProfiles.$inferSelect;
  * of the order's child profile. A zone whose character the order does not personalise has no owner and is left as drawn.
  */
 export async function slotOwners(db: Db, orderId: string): Promise<Map<string, string>> {
+  return (await orderOwners(db, orderId)).owners;
+}
+
+/**
+ * `slotOwners`, plus which zone slot keys are painted by a stand-in (another person of the order, see `orders.standIns`).
+ * A stand-in's own character and its ages keep their own owner.
+ */
+export async function orderOwners(db: Db, orderId: string): Promise<{ owners: Map<string, string>; stoodIn: Set<string> }> {
   const [order] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   const profiles = await db.select({ slotKey: childProfiles.slotKey }).from(childProfiles).where(eq(childProfiles.orderId, orderId));
   const owners = new Map(profiles.map((p) => [p.slotKey, p.slotKey]));
+  const stoodIn = new Set<string>();
+  let cast: { id: string; parentId: string | null; tag: string }[] = [];
   if (order?.storyId && order.storyVersion) {
     const [v] = await db.select({ snapshot: storyVersions.snapshot }).from(storyVersions)
       .where(and(eq(storyVersions.storyId, order.storyId), eq(storyVersions.number, order.storyVersion), eq(storyVersions.kind, "published"))).limit(1);
-    const cast = ((v?.snapshot as { characters?: { id: string; parentId: string | null; tag: string }[] } | undefined)?.characters) ?? [];
+    cast = ((v?.snapshot as { characters?: typeof cast } | undefined)?.characters) ?? [];
     for (const c of cast) {
       const parent = c.parentId ? cast.find((x) => x.id === c.parentId) : undefined;
       if (parent && owners.has(parent.tag)) owners.set(c.tag, parent.tag);
     }
   }
-  return owners;
+  for (const [from, to] of Object.entries(order?.standIns ?? {})) {
+    if (!owners.has(to) || owners.has(from)) continue; // only for a character the order does not personalise itself
+    const fromId = cast.find((c) => c.tag === from)?.id;
+    for (const tag of [from, ...cast.filter((c) => fromId && c.parentId === fromId).map((c) => c.tag)]) {
+      owners.set(tag, to);
+      stoodIn.add(tag);
+    }
+  }
+  return { owners, stoodIn };
+}
+
+type ZoneLike = { id: string; sceneId: string; slotKey: string; kind: string; ageStage: AgeStage };
+
+/**
+ * The zones an order paints, each with who paints it and at what age. A stand-in is painted at their own age: the
+ * age stage most of their own person zones in the order's pages use. A person appears once per page: an added-person
+ * zone is left as drawn when its person already has another zone on that page (as a stand-in, say).
+ */
+export function paintedZones<Z extends ZoneLike>(zones: Z[], own: { owners: Map<string, string>; stoodIn: Set<string> }): (Z & { owner: string; stage: AgeStage })[] {
+  const { owners, stoodIn } = own;
+  const ownStage = new Map<string, AgeStage>();
+  const counts = new Map<string, Map<AgeStage, number>>();
+  for (const z of zones) {
+    const o = owners.get(z.slotKey);
+    if (!o || stoodIn.has(z.slotKey) || !isPersonZone(z.kind)) continue;
+    const c = counts.get(o) ?? new Map<AgeStage, number>();
+    c.set(z.ageStage, (c.get(z.ageStage) ?? 0) + 1);
+    counts.set(o, c);
+  }
+  for (const [o, c] of counts) ownStage.set(o, [...c].sort((a, b) => b[1] - a[1])[0]![0]);
+  const painted = zones.flatMap((z) => {
+    const owner = owners.get(z.slotKey);
+    if (!owner || z.kind === "fixed_person") return [];
+    const stage = stoodIn.has(z.slotKey) && isPersonZone(z.kind) ? ownStage.get(owner) ?? z.ageStage : z.ageStage;
+    return [{ ...z, owner, stage }];
+  });
+  return painted.filter((z) => z.kind !== "added_person" || !painted.some((o) => o !== z && o.sceneId === z.sceneId && o.owner === z.owner && isPersonZone(o.kind)));
 }
 
 const nextSheetVersion = (p: Profile) => 1 + Math.max(0, ...Object.values(p.sheets ?? {}).map((x) => x?.version ?? 1), ...(p.sheetHistory ?? []).map((h) => h.version));
@@ -136,11 +185,11 @@ export async function ensureSheets(a: { db: Db; client: GoogleGenAI; settings: M
   const styleNotes = await storyStyleNotes(db, orderId, settings);
   const sceneRows = await orderScenesRows(db, orderId);
   const inst = sceneRows.length ? await db.select().from(instances).where(inArray(instances.sceneId, sceneRows.map((s) => s.id))) : [];
-  const owners = await slotOwners(db, orderId);
+  const painted = paintedZones(inst, await orderOwners(db, orderId));
 
   for (const profile of profiles) {
-    const mine = inst.filter((i) => isPersonZone(i.kind) && owners.get(i.slotKey) === profile.slotKey);
-    const needed = new Set<AgeStage>(["child", ...mine.map((i) => i.ageStage)]);
+    const mine = painted.filter((i) => isPersonZone(i.kind) && i.owner === profile.slotKey);
+    const needed = new Set<AgeStage>(["child", ...mine.map((i) => i.stage)]);
     const sheets: Partial<Record<AgeStage, SheetRef>> = { ...profile.sheets };
     let card = profile.featureCard as FeatureCard | null;
     const version = sheets.child ? (sheets.child.version ?? 1) : nextSheetVersion(profile);
@@ -217,11 +266,14 @@ export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; setting
   const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
   const [scene] = await db.select().from(scenes).where(eq(scenes.id, sceneId)).limit(1);
   if (!profiles.length || !scene) throw new Error("Order or scene not found");
-  const owners = await slotOwners(db, orderId);
+  const own = await orderOwners(db, orderId);
   const rows = await db.select().from(instances).where(and(eq(instances.sceneId, sceneId))).orderBy(instances.sortOrder);
+  // Stand-ins are painted at their own age, which their zones on the order's other pages tell.
+  const orderZones = own.stoodIn.size ? await db.select().from(instances).where(inArray(instances.sceneId, (await orderScenesRows(db, orderId)).map((s) => s.id))) : rows;
+  const painted = new Map(paintedZones(orderZones, own).filter((z) => z.sceneId === sceneId).map((z) => [z.id, z]));
 
   const people = new Map<string, NonNullable<InstanceDef["person"]>>();
-  for (const tag of new Set(rows.map((r) => owners.get(r.slotKey)).filter((t): t is string => !!t))) {
+  for (const tag of new Set([...painted.values()].map((z) => z.owner))) {
     const profile = profiles.find((p) => p.slotKey === tag)!;
     const refs = profile.sheets ?? {};
     if (!refs.child) throw new Error(`Character sheet for ${profile.name} not built yet`);
@@ -234,15 +286,34 @@ export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; setting
 
   const defs: InstanceDef[] = [];
   const fixedMasks: { id: string; mask: Buffer }[] = [];
+  const original = await readFile(scene.originalPath);
+  const pageMasks = new Map<string, Buffer>();
+  for (const r of rows) pageMasks.set(r.id, await readFile(r.maskPath));
   for (const r of rows) {
-    const owner = owners.get(r.slotKey);
     if (r.kind === "fixed_person") { fixedMasks.push({ id: r.id, mask: await readFile(r.maskPath) }); continue; }
-    if (!owner) continue; // a character this order keeps as drawn
-    defs.push({ id: r.id, kind: r.kind === "art_text" || r.kind === "added_person" ? r.kind : "character", view: r.view, ageStage: r.ageStage, mask: await readFile(r.maskPath), originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined, anchor: r.anchor ?? undefined, person: people.get(owner) });
+    const z = painted.get(r.id);
+    if (!z) continue; // a character this order keeps as drawn (or a person already on the page)
+    const owner = z.owner;
+    const kind = r.kind === "art_text" || r.kind === "added_person" ? r.kind : "character";
+    const standIn = kind === "character" && own.stoodIn.has(r.slotKey);
+    let mask = pageMasks.get(r.id)!;
+    let longHair = false;
+    // A long-haired person's head zone grows to hold the hair (never over another zone), saved with the order.
+    if (kind === "character" && !standIn && isLongHair(people.get(owner)?.featureCard.hairStyle, settings.masking.longHairWords)) {
+      const grown = await growHairMask(mask, rows.filter((o) => o.id !== r.id).map((o) => pageMasks.get(o.id)!), settings.masking, original);
+      if (grown) {
+        const p = join(root, "orders", orderId, "masks", `${r.id}-hair.png`);
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, grown);
+        mask = grown;
+        longHair = true;
+        pageMasks.set(r.id, grown); // the next zone's hair never grows over this one's
+      }
+    }
+    defs.push({ id: r.id, kind, standIn, longHair, view: r.view, ageStage: z.stage, mask, originalWords: r.originalWords ?? undefined, newWordsTemplate: r.newWordsTemplate ?? undefined, anchor: r.anchor ?? undefined, person: people.get(owner) });
   }
 
   const first = [...people.values()][0];
-  const original = await readFile(scene.originalPath);
   const outcome: SceneOutcome = first && defs.length
     ? await runScene(
       { client, settings, schedule: a.schedule ?? limiter(settings.generation.concurrency), sheets: first.sheets, featureCard: first.featureCard, child: first.child, recorder: dbRecorder(db, orderId), outDir: a.outDir ?? null },

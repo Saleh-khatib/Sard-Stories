@@ -5,15 +5,16 @@ import { join } from "node:path";
 import type { AgeStage, View } from "../db/schema";
 import type { M1Settings } from "../settings/schema";
 import { generateCandidates, type CandidateGen } from "./candidates";
-import { composite } from "./composite";
+import { composite, type RepairOpts } from "./composite";
 import { cropInstance, type CropBox } from "./crop";
 import { promptFor } from "./edit";
 import { fillTemplate, imagePart } from "./genai";
 import { visionJudge } from "./judge";
-import { binaryBBox, cropBinary, extractPng, readMaskBinary } from "./maskops";
+import { binaryBBox, cropBinary, extractPng, isolateMaskedCrop, readMaskBinary } from "./maskops";
 import { expandTemplate, readArtText } from "./ocr";
 import { outlineCrop } from "./outline";
 import { edgeSimilarity, outsideMaskDiff, seamDelta, sharpnessRatio } from "./qa";
+import { isRepairable, repairOpts } from "./repair";
 import { featureVars, type FeatureCard } from "./sheet";
 import type { Schedule } from "./studio";
 import { verdictFor, type QaScores, type Verdict } from "./verdict";
@@ -52,6 +53,10 @@ export interface InstanceDef {
   newWordsTemplate?: string;
   /** Where the person stands, in words (the zone's anchor), for an added person. */
   anchor?: string;
+  /** A character painted by another person of the order (a stand-in): the old person is removed and this one painted at their own height. */
+  standIn?: boolean;
+  /** The person's hair is long and the zone was grown to hold it: the prompt asks for the full length. */
+  longHair?: boolean;
   /** The child this zone becomes, when an order personalises more than one character; otherwise the context's child. */
   person?: Pick<InstanceCtx, "sheets" | "featureCard" | "child" | "photo">;
 }
@@ -80,6 +85,8 @@ export interface Picked {
   box: CropBox;
   verdict: Verdict;
   compositeCropPath: string | null;
+  /** Set when this pick is a repair: the page composite must use the same stronger corrections. */
+  repair?: RepairOpts;
 }
 
 export interface InstanceResult {
@@ -109,7 +116,9 @@ function buildPrompt(inst: InstanceDef, ctx: InstanceCtx, expected: string | nul
   if (inst.kind === "added_person") {
     return fillTemplate(p.addPerson, { ...vars, stage_desc: p.ageStageDesc[inst.ageStage], anchor: inst.anchor?.trim() || p.addPersonAnchor }) + hint;
   }
-  return `${fillTemplate(promptFor(inst.view, ctx.settings), vars)}\n${p.ageStageLine[inst.ageStage]}${hint}`;
+  if (inst.standIn) return fillTemplate(p.standIn, { ...vars, stage_desc: p.ageStageDesc[inst.ageStage] }) + hint;
+  const hair = inst.longHair ? `\n${fillTemplate(p.longHairLine, vars)}` : "";
+  return `${fillTemplate(promptFor(inst.view, ctx.settings), vars)}\n${p.ageStageLine[inst.ageStage]}${hair}${hint}`;
 }
 
 interface Evaluated {
@@ -119,6 +128,7 @@ interface Evaluated {
   qa: QaScores | null;
   compositeCrop: Buffer | null;
   costUsd: number;
+  repair?: RepairOpts;
 }
 
 /**
@@ -134,7 +144,7 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
   const origCrop = await extractPng(ctx.original, box);
   const sharpnessBaseline = await sharpnessRatio(origCrop, maskCrop, box.width, box.height, settings.masking);
   const outlined = await outlineCrop(origCrop, maskCrop, box.width, box.height);
-  const usePhoto = inst.kind === "added_person" && settings.generation.addedPersonReference === "photo" && !!ctx.photo;
+  const usePhoto = (inst.kind === "added_person" || !!inst.standIn) && settings.generation.addedPersonReference === "photo" && !!ctx.photo;
   // The identity reference the model and the judge see: the age sheet, or for an added person the photo, so the
   // model paints them in the scene's own style instead of copying the sheet's flat drawing.
   const sheet = usePhoto ? ctx.photo : ctx.sheets[inst.ageStage] ?? ctx.sheets.child;
@@ -148,9 +158,99 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
   let hint = "";
   let attempts = 0;
   const failed: { pick: Picked; reasons: string[] }[] = [];
+  let prompt = "";
+
+  const evaluate = async (gen: CandidateGen, repair?: RepairOpts): Promise<Evaluated> => {
+    if (!gen.image) {
+      const reason = gen.error ?? "no image returned";
+      return { gen, status: "error", verdict: { pass: false, reasons: [reason], score: -1 }, qa: null, compositeCrop: null, costUsd: gen.costUsd };
+    }
+    const comp = await composite(ctx.original, gen.image.png, inst.mask, box, settings, { matchSkin: inst.kind === "character" && !inst.standIn, repair });
+    if (!comp.ok) return { gen, status: "rejected", verdict: { pass: false, reasons: [comp.reason], score: -1 }, qa: null, compositeCrop: null, costUsd: repair ? 0 : gen.costUsd, repair };
+    const compCrop = await extractPng(comp.image, box);
+    const diff = await outsideMaskDiff(ctx.original, comp.image, inst.mask, settings.masking.maskThreshold);
+    let extra = 0;
+    let vision: QaScores["vision"] = null;
+    let visionError: string | null = null;
+    let ocr: QaScores["ocr"] = null;
+    if (person) {
+      try {
+        const j = await ctx.schedule(() => visionJudge(ctx.client, { sheet: sheet as Buffer, originalCrop: origCrop, editedCrop: compCrop, featureCard: ctx.featureCard, view: inst.view, note: inst.kind === "added_person" ? settings.prompts.judgeAddedPerson : inst.standIn ? settings.prompts.judgeStandIn : undefined }, settings));
+        vision = j.result;
+        extra += j.costUsd;
+      } catch (e) {
+        visionError = e instanceof Error ? e.message : String(e);
+      }
+    } else {
+      const pad = settings.qa.ocrPadPct / 100;
+      const padX = Math.round(maskBox.width * pad), padY = Math.round(maskBox.height * pad);
+      const left = Math.max(0, maskBox.left - padX), top = Math.max(0, maskBox.top - padY);
+      const textBox = { left, top, width: Math.min(m.width - left, maskBox.width + 2 * padX), height: Math.min(m.height - top, maskBox.height + 2 * padY) };
+      const textCrop = await isolateMaskedCrop(comp.image, m.bin, m.width, textBox, settings.qa.ocrMaskGrowPx);
+      const read = await ctx.schedule(() => readArtText(ctx.client, settings, textCrop, expected as string));
+      ocr = { expected: expected as string, exact: read.exact, reads: read.reads.map((r) => ({ model: r.model, text: r.text, error: r.error })) };
+      extra += read.costUsd;
+    }
+    const qa: QaScores = {
+      outsideIdentical: diff.identical,
+      outsideDiffBytes: diff.differingBytes,
+      edgeSsim: await edgeSimilarity(origCrop, compCrop, maskCrop, box.width, box.height, settings.masking),
+      seamDelta: await seamDelta(compCrop, maskCrop, box.width, box.height, settings.masking),
+      sharpnessRatio: await sharpnessRatio(compCrop, maskCrop, box.width, box.height, settings.masking),
+      sharpnessBaseline,
+      vision,
+      visionError,
+      ocr,
+      adjust: {
+        sharpenSigma: comp.sharp?.sigma ?? null,
+        detailRatioBefore: comp.sharp && comp.sharp.origDetail > 0 ? comp.sharp.newDetail / comp.sharp.origDetail : null,
+        skinShift: comp.skin?.shift ?? null,
+        ...(comp.bodySkin ? { bodySkinShift: comp.bodySkin.shift } : {}),
+      },
+    };
+    const verdict = verdictFor(person ? "character" : "art_text", qa, settings.qa);
+    // A repair reuses the paid image: only its checks cost.
+    return { gen, status: verdict.pass ? "ok" : "failed_qa", verdict, qa, compositeCrop: compCrop, costUsd: (repair ? 0 : gen.costUsd) + extra, repair };
+  };
+
+  const recordEv = async (ev: Evaluated, version: number, candidate: number, repairOf: number | null): Promise<{ renderId: number; pick: Picked } | null> => {
+    attempts++;
+    cost += ev.costUsd;
+    let outputPath: string | null = null;
+    let compositePath: string | null = null;
+    if (ctx.outDir && ev.gen.image) {
+      const dir = join(ctx.outDir, inst.id, `v${version}-c${candidate}${repairOf ? "-repair" : ""}`);
+      await mkdir(dir, { recursive: true });
+      outputPath = join(dir, "raw.png");
+      await writeFile(outputPath, ev.gen.image.png);
+      if (ev.compositeCrop) {
+        compositePath = join(dir, "composite-crop.png");
+        await writeFile(compositePath, ev.compositeCrop);
+      }
+    }
+    const renderId = await ctx.recorder.record({
+      instanceId: inst.id,
+      version,
+      candidate,
+      status: ev.status,
+      qaScores: ev.qa,
+      qaReason: ev.verdict.reasons.join("; ") || null,
+      outputSize: ev.gen.image ? `${ev.gen.image.width}x${ev.gen.image.height}` : null,
+      outputPath,
+      compositePath,
+      costUsd: ev.costUsd,
+      ms: repairOf ? 0 : ev.gen.ms,
+      selected: false,
+      inputs: { kind: inst.kind, standIn: !!inst.standIn, longHair: !!inst.longHair, reference: person ? (usePhoto ? "photo" : "sheet") : null, view: inst.view, ageStage: inst.ageStage, model: settings.models.sceneEdit, requestedSize: ev.gen.attempts.at(-1)?.size ?? null, cropBox: box, cropSha: sha(origCrop), sheetSha: sheet ? sha(sheet) : null, promptSha: sha(prompt), prompt, attempts: ev.gen.attempts, expectedText: expected, ...(repairOf ? { repairOf, repair: ev.repair } : {}) },
+      promptVersion: `${settings.version}:${sha(prompt)}`,
+      settingsVersion: settings.version,
+    });
+    if (!ev.gen.image) return null;
+    return { renderId, pick: { renderId, version, candidate, output: ev.gen.image.png, box, verdict: ev.verdict, compositeCropPath: compositePath, ...(ev.repair ? { repair: ev.repair } : {}) } };
+  };
 
   for (let version = 1; version <= rounds; version++) {
-    const prompt = buildPrompt(inst, ctx, expected, hint);
+    prompt = buildPrompt(inst, ctx, expected, hint);
     const parts = [imagePart(origCrop), imagePart(outlined), ...(person && sheet ? [imagePart(sheet)] : []), { text: prompt }];
     const gens = await generateCandidates(ctx.client, settings, {
       model: settings.models.sceneEdit,
@@ -161,88 +261,22 @@ export async function processInstance(ctx: InstanceCtx, inst: InstanceDef): Prom
       schedule: ctx.schedule,
     });
 
-    const evaluated = await Promise.all(
-      gens.map(async (gen): Promise<Evaluated> => {
-        if (!gen.image) {
-          const reason = gen.error ?? "no image returned";
-          return { gen, status: "error", verdict: { pass: false, reasons: [reason], score: -1 }, qa: null, compositeCrop: null, costUsd: gen.costUsd };
-        }
-        const comp = await composite(ctx.original, gen.image.png, inst.mask, box, settings);
-        if (!comp.ok) return { gen, status: "rejected", verdict: { pass: false, reasons: [comp.reason], score: -1 }, qa: null, compositeCrop: null, costUsd: gen.costUsd };
-        const compCrop = await extractPng(comp.image, box);
-        const diff = await outsideMaskDiff(ctx.original, comp.image, inst.mask, settings.masking.maskThreshold);
-        let extra = 0;
-        let vision: QaScores["vision"] = null;
-        let visionError: string | null = null;
-        let ocr: QaScores["ocr"] = null;
-        if (person) {
-          try {
-            const j = await ctx.schedule(() => visionJudge(ctx.client, { sheet: sheet as Buffer, originalCrop: origCrop, editedCrop: compCrop, featureCard: ctx.featureCard, view: inst.view, note: inst.kind === "added_person" ? settings.prompts.judgeAddedPerson : undefined }, settings));
-            vision = j.result;
-            extra += j.costUsd;
-          } catch (e) {
-            visionError = e instanceof Error ? e.message : String(e);
-          }
-        } else {
-          const padX = Math.round(maskBox.width * 0.25), padY = Math.round(maskBox.height * 0.25);
-          const left = Math.max(0, maskBox.left - padX), top = Math.max(0, maskBox.top - padY);
-          const textBox = { left, top, width: Math.min(m.width - left, maskBox.width + 2 * padX), height: Math.min(m.height - top, maskBox.height + 2 * padY) };
-          const textCrop = await extractPng(comp.image, textBox);
-          const read = await ctx.schedule(() => readArtText(ctx.client, settings, textCrop, expected as string));
-          ocr = { expected: expected as string, exact: read.exact, reads: read.reads.map((r) => ({ model: r.model, text: r.text, error: r.error })) };
-          extra += read.costUsd;
-        }
-        const qa: QaScores = {
-          outsideIdentical: diff.identical,
-          outsideDiffBytes: diff.differingBytes,
-          edgeSsim: await edgeSimilarity(origCrop, compCrop, maskCrop, box.width, box.height, settings.masking),
-          seamDelta: await seamDelta(compCrop, maskCrop, box.width, box.height, settings.masking),
-          sharpnessRatio: await sharpnessRatio(compCrop, maskCrop, box.width, box.height, settings.masking),
-          sharpnessBaseline,
-          vision,
-          visionError,
-          ocr,
-        };
-        const verdict = verdictFor(person ? "character" : "art_text", qa, settings.qa);
-        return { gen, status: verdict.pass ? "ok" : "failed_qa", verdict, qa, compositeCrop: compCrop, costUsd: gen.costUsd + extra };
-      }),
-    );
+    const evaluated = await Promise.all(gens.map((gen) => evaluate(gen)));
 
     const roundPicks: { ev: Evaluated; renderId: number; pick: Picked }[] = [];
     for (const ev of evaluated) {
-      attempts++;
-      cost += ev.costUsd;
-      let outputPath: string | null = null;
-      let compositePath: string | null = null;
-      if (ctx.outDir && ev.gen.image) {
-        const dir = join(ctx.outDir, inst.id, `v${version}-c${ev.gen.index + 1}`);
-        await mkdir(dir, { recursive: true });
-        outputPath = join(dir, "raw.png");
-        await writeFile(outputPath, ev.gen.image.png);
-        if (ev.compositeCrop) {
-          compositePath = join(dir, "composite-crop.png");
-          await writeFile(compositePath, ev.compositeCrop);
-        }
-      }
-      const renderId = await ctx.recorder.record({
-        instanceId: inst.id,
-        version,
-        candidate: ev.gen.index + 1,
-        status: ev.status,
-        qaScores: ev.qa,
-        qaReason: ev.verdict.reasons.join("; ") || null,
-        outputSize: ev.gen.image ? `${ev.gen.image.width}x${ev.gen.image.height}` : null,
-        outputPath,
-        compositePath,
-        costUsd: ev.costUsd,
-        ms: ev.gen.ms,
-        selected: false,
-        inputs: { kind: inst.kind, reference: person ? (usePhoto ? "photo" : "sheet") : null, view: inst.view, ageStage: inst.ageStage, model: settings.models.sceneEdit, requestedSize: ev.gen.attempts.at(-1)?.size ?? null, cropBox: box, cropSha: sha(origCrop), sheetSha: sheet ? sha(sheet) : null, promptSha: sha(prompt), prompt, attempts: ev.gen.attempts, expectedText: expected },
-        promptVersion: `${settings.version}:${sha(prompt)}`,
-        settingsVersion: settings.version,
-      });
-      if (ev.gen.image) {
-        roundPicks.push({ ev, renderId, pick: { renderId, version, candidate: ev.gen.index + 1, output: ev.gen.image.png, box, verdict: ev.verdict, compositeCropPath: compositePath } });
+      const r = await recordEv(ev, version, ev.gen.index + 1, null);
+      if (r) roundPicks.push({ ev, ...r });
+    }
+
+    // Repair before retry: the best near-misses are composited again with stronger corrections and checked again.
+    if (!roundPicks.some((r) => r.ev.verdict.pass) && settings.qa.repairEnabled) {
+      const fixable = roundPicks.filter((r) => isRepairable(r.ev.qa, r.ev.verdict, settings.qa)).sort((a, b) => b.ev.verdict.score - a.ev.verdict.score).slice(0, settings.qa.repairPerRound);
+      const opts = repairOpts(settings.qa);
+      for (const [k, f] of fixable.entries()) {
+        const ev = await evaluate(f.ev.gen, opts);
+        const r = await recordEv(ev, version, gens.length + k + 1, f.renderId);
+        if (r) roundPicks.push({ ev, ...r });
       }
     }
 

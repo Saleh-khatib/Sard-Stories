@@ -65,7 +65,11 @@ async function liveVersion(ctx: Ctx, storyId: string) {
   return { story: s, version: { ...(await getVersion(ctx.db, storyId, s.currentVersion)), number: s.currentVersion, id: versionId(storyId, s.currentVersion) } };
 }
 
-export type NewOrderPerson = { tag: string; keep?: boolean; name?: string; gender?: Gender; photo?: { data: Buffer; fileName: string } };
+export type NewOrderPerson = {
+  tag: string; keep?: boolean; name?: string; gender?: Gender; photo?: { data: Buffer; fileName: string };
+  /** With `keep`: paint this character's zones as another personalised person of the order (their tag) instead of as drawn. */
+  standIn?: string;
+};
 export type NewOrder = { storyId: string; customer: { name: string; phone?: string; notes?: string }; people: NewOrderPerson[] };
 
 const rid = () => randomBytes(4).toString("hex");
@@ -101,6 +105,15 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
   const unknown = input.people.filter((p) => !slots.some((s) => s.tag === p.tag));
   if (unknown.length) throw new ValidationError(`${unknown.map((u) => `{${u.tag}}`).join(", ")} is not a character in this story`, 400);
   if (!chosen.length) throw new ValidationError("Personalise at least one character", 400);
+  const standIns: Record<string, string> = {};
+  for (const p of input.people) {
+    if (!p.standIn) continue;
+    const slot = slots.find((s) => s.tag === p.tag)!;
+    if (!p.keep && slot.personalise !== "never") throw new ValidationError(`${slot.name} is personalised, so no one else can be painted in their place`, 400);
+    const who = chosen.find((c) => c.slot.tag === p.standIn);
+    if (!who) throw new ValidationError(`${slot.name}: {${p.standIn}} is not a personalised person of this order`, 400);
+    standIns[p.tag] = p.standIn;
+  }
 
   const checks: Record<string, PhotoCheck> = {};
   for (const c of chosen) checks[c.slot.tag] = await checkPhoto(c.photo.data, ctx.settings.orders, countFaces);
@@ -111,7 +124,7 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
   await mkdir(dir, { recursive: true });
 
   // The version's frozen pages that have a zone of a personalised character: only these are generated.
-  const tags = new Set(chosen.flatMap((c) => [c.slot.tag, ...snap.characters.filter((x) => x.parentId && snap.characters.find((p) => p.id === x.parentId)?.tag === c.slot.tag).map((x) => x.tag)]));
+  const tags = new Set([...chosen.map((c) => c.slot.tag), ...Object.keys(standIns)].flatMap((tag) => [tag, ...snap.characters.filter((x) => x.parentId && snap.characters.find((p) => p.id === x.parentId)?.tag === tag).map((x) => x.tag)]));
   const frozen = await ctx.db.select({ id: scenes.id }).from(scenes).where(eq(scenes.storyVersionId, version.id));
   const zones = frozen.length ? await ctx.db.select({ sceneId: instances.sceneId, slotKey: instances.slotKey, kind: instances.kind }).from(instances).where(inArray(instances.sceneId, frozen.map((f) => f.id))) : [];
   const sceneIds = [...new Set(zones.filter((z) => z.kind !== "fixed_person" && tags.has(z.slotKey)).map((z) => z.sceneId))];
@@ -123,7 +136,7 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
   for (const f of files) await writeFile(f.path, f.data);
   await ctx.db.transaction(async (tx) => {
     await tx.insert(orders).values({ id, name: `${main.name} · ${snap.name}`, status: "draft", settingsVersion: ctx.settings.version, estCost: est.usd, createdAt: at,
-      storyId: story.id, storyVersion: version.number, customerName: customer, customerPhone: input.customer.phone?.trim() || null, customerNotes: input.customer.notes?.trim() || null });
+      storyId: story.id, storyVersion: version.number, customerName: customer, customerPhone: input.customer.phone?.trim() || null, customerNotes: input.customer.notes?.trim() || null, standIns: Object.keys(standIns).length ? standIns : null });
     for (const sceneId of sceneIds) await tx.insert(orderScenes).values({ orderId: id, sceneId });
     for (const [i, c] of chosen.entries()) {
       await tx.insert(childProfiles).values({ id: `${id}-${c.slot.tag}`, orderId: id, slotKey: c.slot.tag, name: c.name, gender: c.gender, photoPath: files[i]!.path, sheets: {}, photoCheck: checks[c.slot.tag] });

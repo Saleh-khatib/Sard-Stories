@@ -13,9 +13,22 @@ export function normalizeText(s: string): string {
   return s.normalize("NFC").replace(/\s+/g, " ").trim();
 }
 
-/** Letter for letter, digit for digit, including capitalisation. Only whitespace is forgiven. */
-export function exactMatch(read: string, expected: string): boolean {
-  return normalizeText(read) === normalizeText(expected);
+/** Each group's characters become its first one, so marks the settings call the same compare equal. */
+function foldMarks(s: string, sameMarks: readonly string[]): string {
+  let out = s;
+  for (const g of sameMarks) {
+    const chars = [...g];
+    for (const c of chars.slice(1)) out = out.split(c).join(chars[0]!);
+  }
+  return out;
+}
+
+/**
+ * Letter for letter, digit for digit, including capitalisation. Only whitespace is forgiven, plus the punctuation
+ * groups Settings lists as the same mark (straight and curly apostrophes).
+ */
+export function exactMatch(read: string, expected: string, sameMarks: readonly string[] = []): boolean {
+  return foldMarks(normalizeText(read), sameMarks) === foldMarks(normalizeText(expected), sameMarks);
 }
 
 /** Expands name tokens: {hero} is the name, {HERO} is the name in capitals. */
@@ -50,7 +63,7 @@ export async function readArtText(
     }),
   );
   return {
-    exact: reads.length > 0 && reads.every((r) => !r.error && exactMatch(r.text, expected)),
+    exact: reads.length > 0 && reads.every((r) => !r.error && exactMatch(r.text, expected, settings.qa.ocrSameMarks)),
     reads,
     costUsd: reads.reduce((a, r) => a + r.costUsd, 0),
   };

@@ -3,7 +3,7 @@
 import { ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import { motion } from "motion/react";
 import dynamic from "next/dynamic";
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { tween } from "@/lib/motion";
 import { previewUrl } from "../scenes/data";
 import { bookPages, coverPages, regionOf, type Layout, type PageSize } from "@/stories/book";
@@ -20,8 +20,19 @@ const HTMLFlipBook = dynamic(() => import("react-pageflip"), { ssr: false });
 
 type FlipApi = { pageFlip: () => { flipNext: () => void; flipPrev: () => void } | undefined };
 
+/**
+ * The page the book is open at. Pages read it from context: the flip book is given its pages once (it rebuilds all
+ * of them whenever its children change), so a page turn must not re-create them.
+ */
+const OpenAt = createContext(0);
+/** How many pages either side of the open one load their picture. Pages further away load as the reader gets near. */
+const LOAD_AROUND = 6;
+const NO_STYLE = {};
+
 type Pic = { width: number; height: number; layout: Layout };
 type PageProps = {
+  /** This page's place in the book, to load its picture only when the reader is near it. */
+  i: number;
   src: string | null; label: string; pic: Pic | null;
   /** The part of the picture this page shows, as fractions of its width. */
   region: { x0: number; x1: number };
@@ -30,21 +41,42 @@ type PageProps = {
 };
 
 /**
+ * A page picture that tries again when a load fails (a busy server can drop one of the many large pages a book
+ * asks for at once), so a page never stays blank. Gives up after a few tries.
+ */
+function RetryImg({ src, alt, urgent }: { src: string; alt: string; urgent: boolean }) {
+  const [tries, setTries] = useState(0);
+  useEffect(() => setTries(0), [src]);
+  const url = tries === 0 ? src : `${src}${src.includes("?") ? "&" : "?"}retry=${tries}`;
+  return (
+    <img
+      src={url} alt={alt} loading="lazy" decoding="async" fetchPriority={urgent ? "high" : "low"} draggable={false} className="size-full max-w-none"
+      onError={() => { if (tries < 4) setTimeout(() => setTries((t) => t + 1), 800 * (tries + 1)); }}
+    />
+  );
+}
+
+/**
  * One book page: a whole single picture, half of a spread, or one side of the cover. The picture is drawn as wide
  * as its region needs to fill the page and shifted, keeping its shape, centred; its text is drawn over it at the
  * same scale.
  */
-const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ src, label, pic, region, pageW, pageH, texts, slots, rtl, styles, size }, ref) {
+const Page = forwardRef<HTMLDivElement, PageProps>(function Page({ i, src, label, pic, region, pageW, pageH, texts, slots, rtl, styles, size }, ref) {
+  // Load once the reader is within a few pages, then keep it: turning back never reloads a page.
+  const at = useContext(OpenAt);
+  const near = Math.abs(i - at) <= LOAD_AROUND;
+  const [seen, setSeen] = useState(near);
+  useEffect(() => { if (near) setSeen(true); }, [near]);
   const sheetW = pageW / Math.max(0.01, region.x1 - region.x0);
   const s = pic ? Math.min(sheetW / pic.width, pageH / pic.height) : 0;
   const dw = pic ? pic.width * s : sheetW, dh = pic ? pic.height * s : pageH;
   return (
     <div ref={ref} className="overflow-hidden bg-white">
-      {src && (
+      {src && (seen || near) && (
         <div className="relative size-full overflow-hidden">
           <div className="absolute top-0" style={{ left: -region.x0 * sheetW, width: sheetW, height: pageH }}>
             <div className="absolute text-black" style={{ left: (sheetW - dw) / 2, top: (pageH - dh) / 2, width: dw, height: dh }}>
-              <img src={src} alt={label} loading="lazy" decoding="async" draggable={false} className="size-full max-w-none" />
+              <RetryImg src={src} alt={label} urgent={Math.abs(i - at) <= 1} />
               <TextLayer texts={texts} scale={s} perMm={pic && size ? pxPerMm(pic, size) : null} slots={slots} rtl={rtl} styles={styles} />
             </div>
           </div>
@@ -101,6 +133,15 @@ export function PageFlipper({ preview, loading, title, onClose, slots: given }: 
   const pageH = Math.max(200, Math.min(box.h - 150, ((portrait ? box.w - 32 : (box.w - 120) / 2) / aspect)));
   const pageW = Math.round(pageH * aspect);
 
+  // A right-to-left book opens at its last page in flip order.
+  useEffect(() => setIndex(rtl ? Math.max(0, pages.length - 1) : 0), [rtl, pages.length]);
+  const onFlip = useCallback((e: { data: number }) => setIndex(e.data), []);
+  const H = Math.round(pageH);
+  const sheets = useMemo(
+    () => pages.map((p, i) => <Page key={p.key} i={i} label={p.label} src={p.src} region={p.region} pic={p.pic} pageW={pageW} pageH={H} texts={(p.pageId && textsOn.get(p.pageId)) || []} slots={slots} rtl={rtl} styles={preview?.styles} size={preview?.pageSize ?? null} />),
+    [pages, pageW, H, textsOn, slots, rtl, preview],
+  );
+
   const next = useCallback(() => book.current?.pageFlip()?.[rtl ? "flipPrev" : "flipNext"](), [rtl]);
   const prev = useCallback(() => book.current?.pageFlip()?.[rtl ? "flipNext" : "flipPrev"](), [rtl]);
   useEffect(() => {
@@ -139,17 +180,19 @@ export function PageFlipper({ preview, loading, title, onClose, slots: given }: 
         ) : !pages.length ? (
           <p className="text-white/70">This story has no pages yet.</p>
         ) : (
+          <OpenAt.Provider value={index}>
           <HTMLFlipBook
             key={`${preview.version}-${portrait}-${pageW}`}
             ref={book}
             width={pageW} height={Math.round(pageH)} size="fixed" minWidth={100} maxWidth={4000} minHeight={100} maxHeight={4000}
             startPage={rtl ? pages.length - 1 : 0} drawShadow flippingTime={600} usePortrait={portrait} startZIndex={0} autoSize
             maxShadowOpacity={0.4} showCover={hasCover} mobileScrollSupport clickEventForward useMouseEvents swipeDistance={30}
-            showPageCorners disableFlipByClick={false} className="" style={{}}
-            onFlip={(e: { data: number }) => setIndex(e.data)}
+            showPageCorners disableFlipByClick={false} className="" style={NO_STYLE}
+            onFlip={onFlip}
           >
-            {pages.map((p) => <Page key={p.key} label={p.label} src={p.src} region={p.region} pic={p.pic} pageW={pageW} pageH={Math.round(pageH)} texts={(p.pageId && textsOn.get(p.pageId)) || []} slots={slots} rtl={rtl} styles={preview.styles} size={preview.pageSize} />)}
+            {sheets}
           </HTMLFlipBook>
+          </OpenAt.Provider>
         )}
         <IconButton icon={ChevronRight} label={rtl ? "Previous page" : "Next page"} shortcut="ArrowRight" onClick={rtl ? prev : next} className="!text-white hover:!bg-white/15" />
       </div>

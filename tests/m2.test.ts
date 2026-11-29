@@ -34,6 +34,11 @@ describe("helpers", () => {
     expect(exactMatch(" OMAR  10 ", "OMAR 10")).toBe(true);
     expect(exactMatch("OMAR 1O", "OMAR 10")).toBe(false);
     expect(exactMatch("omar 10", "OMAR 10")).toBe(false);
+    // Straight and curly apostrophes count as one mark only when Settings groups them; letters stay exact.
+    expect(exactMatch("ADAM'S", "ADAM\u2019S")).toBe(false);
+    expect(exactMatch("ADAM'S", "ADAM\u2019S", ["'\u2019\u2018"])).toBe(true);
+    expect(exactMatch("ADAN'S", "ADAM\u2019S", ["'\u2019\u2018"])).toBe(false);
+    expect(exactMatch("ADAM\"S", "ADAM\u2019S", ["'\u2019\u2018"])).toBe(false);
   });
 
   it("never lets a vision score pass art text without an exact read-back", () => {

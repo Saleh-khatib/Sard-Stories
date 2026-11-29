@@ -1,0 +1,1 @@
+ALTER TABLE `orders` ADD `stand_ins` text;

@@ -1,4 +1,4 @@
-import { integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import type { AgeStage, InstanceKind, View } from "./enums";
 import type { TextLook } from "../settings/schema";
@@ -42,7 +42,7 @@ export const instances = sqliteTable("instances", {
   /** Where the character is, in words, for the model and the operator. */
   anchor: text("anchor"),
   visibleFeatures: text("visible_features", { mode: "json" }).$type<VisibleFeatures>(),
-});
+}, (t) => [index("instances_scene").on(t.sceneId)]);
 
 export interface VisibleFeatures {
   face: boolean;
@@ -68,6 +68,11 @@ export const orders = sqliteTable("orders", {
   customerNotes: text("customer_notes"),
   /** Why the order stopped (a sheet or page that failed every attempt), shown to the operator. */
   lastError: text("last_error"),
+  /**
+   * Characters painted as another person of the order, by tag: { dad: "sister" } paints Dad's zones as the order's
+   * Sister (for a family without that member). Null or empty: every character is itself or kept as drawn.
+   */
+  standIns: text("stand_ins", { mode: "json" }).$type<Record<string, string> | null>(),
 });
 
 export interface SheetRef {
@@ -120,7 +125,7 @@ export const sceneRenders = sqliteTable("scene_renders", {
   promptVersion: text("prompt_version").notNull(),
   settingsVersion: integer("settings_version").notNull(),
   createdAt: text("created_at").notNull(),
-});
+}, (t) => [index("scene_renders_order").on(t.orderId, t.instanceId)]);
 
 export const sceneResults = sqliteTable("scene_results", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -132,12 +137,12 @@ export const sceneResults = sqliteTable("scene_results", {
   costUsd: real("cost_usd").notNull().default(0),
   outsideUnionIdentical: integer("outside_union_identical", { mode: "boolean" }),
   createdAt: text("created_at").notNull(),
-});
+}, (t) => [index("scene_results_order_scene").on(t.orderId, t.sceneId)]);
 
 export const orderScenes = sqliteTable("order_scenes", {
   orderId: text("order_id").notNull().references(() => orders.id),
   sceneId: text("scene_id").notNull().references(() => scenes.id),
-});
+}, (t) => [index("order_scenes_order").on(t.orderId)]);
 
 /** A story is a set of page images. Cast members are the people in it; every detected head belongs to at most one. */
 export const stories = sqliteTable("stories", {
@@ -192,7 +197,7 @@ export const storyTexts = sqliteTable("story_texts", {
   box: text("box", { mode: "json" }).$type<{ x: number; y: number; w: number; h: number }>(),
   /** The text's own look from a designer's PDF (font, size, colour, glow…), over its style. Null uses the style. */
   look: text("look", { mode: "json" }).$type<TextLook>(),
-});
+}, (t) => [index("story_texts_page").on(t.pageId)]);
 
 /** Append-only log of everything done to a story. The Library's activity feed reads it across all stories. */
 export const storyEvents = sqliteTable("story_events", {
@@ -219,7 +224,7 @@ export const storyPages = sqliteTable("story_pages", {
   noCharacters: integer("no_characters", { mode: "boolean" }).notNull().default(false),
   /** "single": one book page; "spread": one picture across two facing pages, split at the fold; "cover": back, spine and front. */
   layout: text("layout").$type<"single" | "spread" | "cover">().notNull().default("single"),
-});
+}, (t) => [index("story_pages_story").on(t.storyId)]);
 
 export const castMembers = sqliteTable("cast_members", {
   id: text("id").primaryKey(),
@@ -264,4 +269,4 @@ export const headDetections = sqliteTable("head_detections", {
   ignored: integer("ignored", { mode: "boolean" }).notNull().default(false),
   /** Author's comment on this head, passed along to image generation. */
   note: text("note"),
-});
+}, (t) => [index("head_detections_page").on(t.pageId), index("head_detections_story").on(t.storyId)]);

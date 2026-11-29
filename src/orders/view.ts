@@ -4,7 +4,7 @@ import { childProfiles, instances, orderScenes, orders, sceneRenders, sceneResul
 import { ValidationError } from "../server/scenes";
 import type { FeatureCard } from "../pipeline/sheet";
 import { urlOf } from "../stories/library";
-import { slotOwners } from "./service";
+import { orderOwners, paintedZones } from "./service";
 
 export type ZoneState = "queued" | "generating" | "retrying" | "passed" | "flagged";
 export type PageState = "queued" | "generating" | "done" | "flagged" | "error";
@@ -37,12 +37,14 @@ export async function orderView(db: Db, orderId: string): Promise<OrderView> {
   const zones = links.length ? await db.select().from(instances).where(inArray(instances.sceneId, links.map((l) => l.sceneId))).orderBy(instances.sortOrder) : [];
   const renders = await db.select({ instanceId: sceneRenders.instanceId, version: sceneRenders.version, status: sceneRenders.status, selected: sceneRenders.selected }).from(sceneRenders).where(eq(sceneRenders.orderId, orderId));
   const results = await db.select().from(sceneResults).where(eq(sceneResults.orderId, orderId)).orderBy(sceneResults.id);
-  const owners = await slotOwners(db, orderId);
+  const own = await orderOwners(db, orderId);
+  const owners = own.owners;
+  const painted = new Set(paintedZones(zones, own).map((z) => z.id));
   const nameOf = new Map(profiles.map((p) => [p.slotKey, p.name]));
 
   const pages = sceneRows.map((s) => {
     const result = results.filter((r) => r.sceneId === s.id).at(-1);
-    const mine = zones.filter((z) => z.sceneId === s.id && z.kind !== "fixed_person" && owners.has(z.slotKey));
+    const mine = zones.filter((z) => z.sceneId === s.id && painted.has(z.id));
     const zoneViews = mine.map((z) => {
       const rs = renders.filter((r) => r.instanceId === z.id);
       const flag = result?.flaggedInstances.find((f) => f.instanceId === z.id || f.instanceId === "*");

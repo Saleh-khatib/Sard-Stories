@@ -1,5 +1,7 @@
 """Batch Real-ESRGAN upscale of every PNG in a folder. Loads the model once, writes lossless PNGs with the same file names, skips finished files.
-usage: python upscale_batch.py IN_DIR OUT_DIR [target_width=4096]"""
+usage: python upscale_batch.py IN_DIR OUT_DIR [target_width=4096] [cap|nocap] [weights]
+weights defaults to the anime model; RealESRGAN_x4plus.pth (general) suits painted-realistic art.
+With "cap", an image whose 4x output is narrower than target_width keeps the 4x output width instead of failing (never enlarged beyond the model)."""
 import os, sys, time
 import numpy as np
 import torch
@@ -8,7 +10,8 @@ from spandrel import ModelLoader
 
 src_dir, dst_dir = sys.argv[1], sys.argv[2]
 target_w = int(sys.argv[3]) if len(sys.argv) > 3 else 4096
-weights = "../storage/models/realesrgan/RealESRGAN_x4plus_anime_6B.pth"
+cap = len(sys.argv) > 4 and sys.argv[4] == "cap"
+weights = sys.argv[5] if len(sys.argv) > 5 else "../storage/models/realesrgan/RealESRGAN_x4plus_anime_6B.pth"
 dev = "mps" if torch.backends.mps.is_available() else "cpu"
 model = ModelLoader().load_from_file(weights).to(dev).eval()
 scale = model.scale
@@ -29,10 +32,11 @@ def upscale(img):
                 h, w = min(TILE, H - y) * scale, min(TILE, W - x) * scale
                 out[y * scale:y * scale + h, x * scale:x * scale + w] = o[cy0:cy0 + h, cx0:cx0 + w]
     big = Image.fromarray(out)
-    if target_w > big.width:
+    tw = min(target_w, big.width) if cap else target_w
+    if tw > big.width:
         raise ValueError(f"target {target_w} is larger than the model output {big.width}")
-    if target_w < big.width:
-        big = big.resize((target_w, round(H * target_w / W)), Image.LANCZOS)
+    if tw < big.width:
+        big = big.resize((tw, round(H * tw / W)), Image.LANCZOS)
     return big
 
 files = sorted([f for f in os.listdir(src_dir) if f.lower().endswith(".png")], key=lambda f: (0, int(f[:-4])) if f[:-4].isdigit() else (1, f))

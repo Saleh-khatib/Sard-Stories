@@ -87,7 +87,48 @@ export const MaskingSchema = z.object({
   seamColorMatch: z.boolean().default(true),
   seamMaxShift: z.number().min(0).default(40),
   seamBandPx: z.number().int().min(1).default(12),
+  /** Take the model's overall colour drift out of its output, measured where it should have changed nothing (driftmatch.ts). */
+  driftMatch: z.boolean().default(true),
+  /** Smoothing of the drift field, in crop pixels. */
+  driftSigmaPx: z.number().min(4).max(2000).default(60),
+  /** Outside pixels differing more than this (0-255) were redrawn by the model and do not count as drift. */
+  driftOutlier: z.number().min(1).max(255).default(30),
+  /** The largest drift correction per channel (0-255). */
+  driftMaxShift: z.number().min(0).max(255).default(30),
+  // Skin-tone match: a replaced head's skin is shifted (inside the mask only) towards the original character's skin in
+  // the scene's light, so the new face is not paler or cooler than the neck, arms and hands around it.
+  skinToneMatch: z.boolean().default(true),
+  /** Soften a replaced head that is much sharper than the art around it (see sharpmatch.ts). */
+  sharpnessMatch: z.boolean().default(true),
+  /** Soften only when the new head has more than this many times the original's fine detail. */
+  sharpnessMatchMaxRatio: z.number().min(1).max(20).default(1.6),
+  /** After softening, the new head's detail relative to the original's. */
+  sharpnessMatchTarget: z.number().min(0.5).max(10).default(1.2),
+  /** The strongest blur allowed (sigma, in crop pixels). */
+  sharpnessMatchMaxSigma: z.number().min(0.3).max(20).default(4),
+  skinStrength: z.number().min(0).max(1).default(1),
+  skinLightnessStrength: z.number().min(0).max(1).default(0.7),
+  skinMaxShiftL: z.number().min(0).default(25),
+  skinMaxShiftAB: z.number().min(0).default(25),
+  skinSigmaAB: z.number().min(1).default(16),
+  skinMinDeltaE: z.number().min(0).default(4),
+  skinMinPixels: z.number().int().min(1).default(300),
+  skinYMin: z.number().min(0).max(255).default(60),
+  skinCbMin: z.number().min(0).max(255).default(77),
+  skinCbMax: z.number().min(0).max(255).default(127),
+  skinCrMin: z.number().min(0).max(255).default(133),
+  skinCrMax: z.number().min(0).max(255).default(180),
   maskThreshold: z.number().int().min(1).max(255).default(128),
+  /** Words in a feature card's hair style that mean long hair; a long-haired person's head zone is grown to hold it. */
+  longHairWords: z.array(z.string()).default(["long", "shoulder", "waist", "braid", "plait", "ponytail"]),
+  /** How far a long-haired head zone grows below the head, in % of the zone's height. 0 turns growth off. */
+  hairGrowDownPct: z.number().min(0).max(300).default(35),
+  /** How far it grows to each side, in % of the zone's width. */
+  hairGrowSidePct: z.number().min(0).max(100).default(30),
+  /** A page whose outer border varies less than this (std dev, 0-255) is plain paper around a framed picture. */
+  hairGrowPaperMaxStd: z.number().min(0).max(128).default(6),
+  /** On such a page, long hair never grows into pixels this close (RGB distance, 0-255) to the paper colour. */
+  hairGrowPaperDistance: z.number().min(0).max(255).default(45),
   sharpnessRingPx: z.number().int().min(1).default(64),
   qaMaxSidePx: z.number().int().default(1024),
   // Local masking sidecar (fine-tuned head detector + SAM 2). Model files are configured on the sidecar itself.
@@ -130,6 +171,46 @@ export const QaSchema = z.object({
   sharpnessRelMin: z.number().default(0.5),
   visionScoreMin: z.number().default(8),
   maxAutoRetries: z.number().int().default(2),
+  /**
+   * Art text read-back: each entry is a group of characters counted as the same mark (the first stands for all), so
+   * a straight and a curly apostrophe match. Everything else must match letter for letter.
+   */
+  ocrSameMarks: z.array(z.string().min(2)).default(["'\u2019\u2018"]),
+  /** Art text read-back: margin around the zone, as a share of its size, so the words are seen whole. */
+  ocrPadPct: z.number().min(0).max(100).default(25),
+  /** Art text read-back: pixels farther than this from the zone's mask are greyed out, so a nearby line of art text is not read. */
+  ocrMaskGrowPx: z.number().int().min(0).max(400).default(24),
+  // Repair before retry: a candidate that failed only on things compositing can fix (skin tone, a seam, too sharp)
+  // is composited again with stronger corrections and checked again, before a new image is paid for.
+  repairEnabled: z.boolean().default(true),
+  /** Failed candidates repaired per round, best first. Each repair costs one more judge call. */
+  repairPerRound: z.number().int().min(0).max(4).default(1),
+  /** The judge's likeness score must be at least this: a face that is not the child is regenerated, never repaired. */
+  repairMinLikeness: z.number().min(0).max(10).default(7),
+  /** Words in the judge's complaint that compositing can fix. */
+  repairWords: z.array(z.string()).default(["skin", "tone", "warm", "cool", "colour", "color", "lighting", "light", "bright", "dark", "halo", "glow", "seam", "sharp", "crisp", "blend", "integrat", "pasted", "contrast", "saturat"]),
+  /** Words that mean the drawing itself is wrong: never repaired, even when a fixable word is there too. */
+  repairBlockWords: z.array(z.string()).default(["gaze", "pose", "cut off", "cropped", "extra", "leftover", "original face", "old hair", "distort", "anatomy", "glitch", "scale", "size", "missing", "duplicate", "likeness", "does not look like", "different child", "expression", "proportion", "red line", "outline"]),
+  /** The feather is this many times wider in a repair, so the new pixels fade into the old ones over a longer edge. */
+  repairFeatherMul: z.number().min(1).max(10).default(2.5),
+  /** Softening target in a repair: the new head's detail as a multiple of the original's (lower is softer). */
+  repairSharpTarget: z.number().min(0.5).max(10).default(1),
+  /**
+   * In a repair, the new face's skin is also matched to the character's own visible skin (neck, arms, hands) around the
+   * zone. Off by default: on Ayah's order (2026-11-29) it brightened faces and passed 1 of 5 repairs, against 3 of 5 without it.
+   */
+  repairBodySkin: z.boolean().default(false),
+  /** How far outside the zone (crop pixels) body skin is looked for. */
+  repairBodySkinRingPx: z.number().int().min(4).default(220),
+  repairBodySkinStrength: z.number().min(0).max(1).default(0.85),
+  repairBodySkinMaxShift: z.number().min(0).default(20),
+  repairBodySkinMinPixels: z.number().int().min(1).default(400),
+  /**
+   * A zone that never passes still gets its best attempt on the page (flagged for review) instead of the original
+   * character, when that attempt's judge score is at least placeBestMinScore. The operator confirms or fixes it later.
+   */
+  placeBestOnFlag: z.boolean().default(true),
+  placeBestMinScore: z.number().min(0).max(10).default(5),
 });
 
 export const PromptsSchema = z.object({
@@ -158,6 +239,19 @@ export const PromptsSchema = z.object({
     .default(
       "Image 1 is a crop of a painted illustration. Image 2 is the same crop with an area outlined in red. Image 3 shows who {name} ({gender}) is: a photo or a character sheet. Paint {name} into the scene inside the red outline as one more member of the family: {stage_desc}, shown full length from head to feet, standing, facing the viewer and smiling, relaxed. Centre {name} in the red outline with the whole body, from the top of the hair to the feet, inside it. Where: {anchor}. Use image 3 ONLY for who {name} is: face, hair ({hair_color}, {hair_style}), skin ({skin_tone}) and eyes ({eyes}). Do NOT copy image 3's drawing style, lighting, clothes or background: draw {name} exactly the way the people already in image 1 are drawn, with the same level of realism, body proportions, brush texture, soft painted edges and colour grading, so nobody could tell {name} was added. Match the scene's light: the same direction, warmth and rim light as on the nearby people, the same atmospheric softness for {name}'s distance from the viewer, and a soft ground shadow falling the same way as theirs. Make {name} as tall as the people beside allow for {name}'s age, with {name}'s feet resting on the ground at the same level as theirs. Simple everyday clothes in colours that suit the scene. Wherever {name} does not stand inside the red outline, keep the background as it is. Do not change anything outside the red outline and do not change any other person. Image 2 is only a guide: the red line must NOT appear anywhere in your output. Do not add any other people, faces or text.",
     ),
+  standIn: z
+    .string()
+    .default(
+      "Image 1 is a crop of a painted illustration. Image 2 is the same crop with one person outlined in red. Image 3 shows who {name} ({gender}) is: a photo or a character sheet. Remove the person inside the red outline completely and paint {name} in their place as a different member of the family: {stage_desc}, shown as much of the body as the outline holds, in the same pose and spot. {name} has {name}'s OWN height and build for {name}'s age, NOT the height or build of the person who stood there: where the old person was taller or wider than {name}, paint the background (sky, trees, wall, people behind) so it continues naturally. Keep {name}'s feet on the same ground. Use image 3 ONLY for who {name} is: face, hair ({hair_color}, {hair_style}), skin ({skin_tone}) and eyes ({eyes}); dress {name} in simple everyday clothes that suit {name}, never the old person's clothes. Draw {name} exactly the way the other people in image 1 are drawn: the same realism, proportions, brush texture, soft painted edges, colour grading and light, so nobody could tell {name} was painted later. No trace of the old person (face, beard, hair, shirt, hands) may remain. Do not change anything outside the red outline and do not change any other person. Image 2 is only a guide: the red line must NOT appear in your output. Do not add any other people, faces or text.",
+    ),
+  judgeStandIn: z
+    .string()
+    .default(
+      "This person was painted in place of a different person who stood there before. Image 1 shows who the new person is; likeness compares with it. The new person must have their own age's height and build, not the old person's (a teenager girl must not tower over the adults or wear the old man's body and shirt), and no trace of the old person may remain. styleMatch compares with the OTHER people and background in image 3: a pasted-on look, a halo or a hard edge around the person scores 3 or less and must not pass.",
+    ),
+  longHairLine: z
+    .string()
+    .default("{name}'s hair is long ({hair_style}): let it fall naturally to its full length over the shoulders and down the back, as far as the red outline allows. Never cut it short or tuck it into a bob."),
   addPersonAnchor: z.string().default("standing beside the other people in the scene"),
   judgeAddedPerson: z
     .string()

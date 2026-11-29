@@ -2,7 +2,7 @@ import sharp from "sharp";
 import { composite } from "./composite";
 import { readMaskBinary, readRaw } from "./maskops";
 import { outsideMaskDiff } from "./qa";
-import { processInstance, type InstanceCtx, type InstanceDef, type InstanceResult } from "./render";
+import { expectedWords, processInstance, type InstanceCtx, type InstanceDef, type InstanceResult } from "./render";
 
 export interface SceneDef {
   id: string;
@@ -54,6 +54,8 @@ export async function runScene(ctx: Omit<InstanceCtx, "original">, scene: SceneD
   const flagged: { instanceId: string; reason: string }[] = [];
   const runnable: InstanceDef[] = [];
   for (const [i, inst] of scene.instances.entries()) {
+    // Art text whose words come out the same (a shirt number kept as drawn) needs no edit: the art stays untouched.
+    if (inst.kind === "art_text" && inst.originalWords != null && expectedWords(inst, (inst.person ?? ctx).child) === inst.originalWords) continue;
     const bin = bins.get(inst.id) as Uint8Array;
     const hitFixed = fixed.find((f) => overlaps(bin, f.bin) > 0);
     const hitOther = scene.instances.slice(0, i).find((o) => overlaps(bin, bins.get(o.id) as Uint8Array) > 0);
@@ -68,13 +70,24 @@ export async function runScene(ctx: Omit<InstanceCtx, "original">, scene: SceneD
   const applied: Uint8Array[] = [];
   for (const inst of runnable) {
     const r = results.find((x) => x.instanceId === inst.id) as InstanceResult;
-    if (r.status === "flagged" || !r.chosen) {
-      flagged.push({ instanceId: inst.id, reason: r.reasons.join("; ") || "failed QA" });
-      continue;
+    let pick = r.chosen;
+    if (r.status === "flagged" || !pick) {
+      const reason = r.reasons.join("; ") || "failed QA";
+      // The best attempt still goes on the page, flagged, when it is good enough to judge by eye; the operator confirms
+      // or fixes it in review. Art text never: a wrong word must not reach the page (rule 7).
+      const best = r.bestFailed;
+      const { qa } = ctx.settings;
+      if (qa.placeBestOnFlag && inst.kind !== "art_text" && best && best.verdict.score >= qa.placeBestMinScore) {
+        flagged.push({ instanceId: inst.id, reason: `best attempt placed for review: ${reason}` });
+        pick = best;
+      } else {
+        flagged.push({ instanceId: inst.id, reason });
+        continue;
+      }
     }
-    const comp = await composite(running, r.chosen.output, inst.mask, r.chosen.box, ctx.settings);
+    const comp = await composite(running, pick.output, inst.mask, pick.box, ctx.settings, { matchSkin: inst.kind === "character" && !inst.standIn, skinReference: scene.original, repair: pick.repair });
     if (!comp.ok) {
-      flagged.push({ instanceId: inst.id, reason: comp.reason });
+      if (pick === r.chosen) flagged.push({ instanceId: inst.id, reason: comp.reason });
       continue;
     }
     running = comp.image;

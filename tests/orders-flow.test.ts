@@ -7,8 +7,9 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { openMemoryDb } from "../src/db/client";
 import { childProfiles, orders, sceneRenders, sceneResults, storyPages } from "../src/db/schema";
-import { approveSheets, ensureSheets, orderCost, resetSheets, runSceneForOrder, startSheets } from "../src/orders/service";
+import { approveSheets, ensureSheets, markSceneError, orderCost, resetSheets, runSceneForOrder, startSheets } from "../src/orders/service";
 import { orderView } from "../src/orders/view";
+import { orderBook } from "../src/orders/book";
 import { createStoryOrder } from "../src/orders/story-orders";
 import { readMaskBinary } from "../src/pipeline/maskops";
 import { addCast, createStory, updateCast } from "../src/server/cast";
@@ -111,6 +112,18 @@ describe("order flow: sheets, gate 1 and generation per character", () => {
 
     // Only the pages with a personalised character were queued: page 2 (Mum, never) is not in the order.
     expect(await db.select().from(sceneResults).where(eq(sceneResults.orderId, o.id))).toHaveLength(1);
+
+    // The book to flip through: page 1 is the order's picture, page 2 (not in the order) stays as drawn, names are the order's.
+    const book = await orderBook(db, o.id);
+    expect(book.pages.find((p) => p.number === 1)!.url).toContain(`/orders/${o.id}/scenes/`);
+    expect(book.pages.find((p) => p.number === 2)!.url).not.toContain("/orders/");
+    expect(book.slots.hero).toEqual({ name: "Omar", gender: "boy" });
+    expect(book.slots.pal).toEqual({ name: "Sami", gender: "boy" });
+
+    // A result for a scene the order does not link (e.g. one from an older story version) is history: it does not set the status.
+    const before = (await db.select().from(orders).where(eq(orders.id, o.id)))[0]!.status;
+    await markSceneError(db, o.id, `${storyId}-v1-p2`, "not in this order");
+    expect((await db.select().from(orders).where(eq(orders.id, o.id)))[0]!.status).toBe(before);
   });
 
   it("leaves a kept character's zone exactly as drawn", async () => {

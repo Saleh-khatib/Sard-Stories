@@ -114,6 +114,35 @@ export function meanColor(
   return n ? [r / n, g / n, b / n] : null;
 }
 
+/**
+ * A crop of `input` for reading text back: pixels farther than `growPx` from the mask become flat grey, so only the
+ * zone's own words can be read, not a neighbouring line of art text that the crop's margin takes in.
+ */
+export async function isolateMaskedCrop(input: Buffer, bin: Uint8Array, maskWidth: number, box: Box, growPx: number): Promise<Buffer> {
+  const { data, info } = await sharp(input).extract({ left: box.left, top: box.top, width: box.width, height: box.height }).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const W = box.width, H = box.height, r = Math.max(0, Math.round(growPx));
+  // Mask in crop space, then a square dilation by r (row pass, then column pass).
+  const m = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) m[y * W + x] = bin[(y + box.top) * maskWidth + (x + box.left)] ?? 0;
+  const row = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) {
+    let last = -Infinity;
+    for (let x = 0; x < W; x++) { if (m[y * W + x]) last = x; if (x - last <= r) row[y * W + x] = 1; }
+    last = Infinity;
+    for (let x = W - 1; x >= 0; x--) { if (m[y * W + x]) last = x; if (last - x <= r) row[y * W + x] = 1; }
+  }
+  const keep = new Uint8Array(W * H);
+  for (let x = 0; x < W; x++) {
+    let last = -Infinity;
+    for (let y = 0; y < H; y++) { if (row[y * W + x]) last = y; if (y - last <= r) keep[y * W + x] = 1; }
+    last = Infinity;
+    for (let y = H - 1; y >= 0; y--) { if (row[y * W + x]) last = y; if (last - y <= r) keep[y * W + x] = 1; }
+  }
+  const c = info.channels;
+  for (let i = 0; i < W * H; i++) if (!keep[i]) for (let k = 0; k < c; k++) data[i * c + k] = 128;
+  return sharp(data, { raw: { width: W, height: H, channels: c } }).png({ compressionLevel: 9 }).toBuffer();
+}
+
 export async function extractPng(input: Buffer, box: Box): Promise<Buffer> {
   return sharp(input)
     .extract({ left: box.left, top: box.top, width: box.width, height: box.height })

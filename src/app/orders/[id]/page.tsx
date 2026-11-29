@@ -1,11 +1,12 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { AlertTriangle, ArrowLeft, CheckCircle2, Circle, Image as ImageIcon, Loader2, RefreshCw, ServerOff, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowLeft, BookOpen, CheckCircle2, Circle, Download, Image as ImageIcon, Loader2, RefreshCw, ServerOff, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { useOrder, useOrderAction } from "@/components/orders/data";
+import { useOrder, useOrderAction, useOrderBook, usePdf } from "@/components/orders/data";
+import { PageFlipper } from "@/components/stories/PageFlipper";
 import { ORDER_STATUS, money } from "@/components/orders/status";
 import { previewUrl } from "@/components/scenes/data";
 import { Badge, Button, Card, EmptyState, Field, PageHeader, ProgressBar, StatusPill, cn, fieldCls } from "@/components/ui";
@@ -164,6 +165,9 @@ export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
   const q = useOrder(id);
   const start = useOrderAction(id);
+  const [bookOpen, setBookOpen] = useState(false);
+  const book = useOrderBook(id, bookOpen);
+  const pdf = usePdf(id);
   const o = q.data?.order;
   const workers = q.data?.workers;
 
@@ -186,6 +190,17 @@ export default function OrderPage() {
             <div className="flex flex-wrap items-center gap-3">
               <StatusPill status={s.pill}>{s.label}</StatusPill>
               <span className="font-mono text-sm tabular-nums text-mute">{money(o.actualCost)} spent{o.estCost > 0 ? ` of about ${money(o.estCost)}` : ""}</span>
+              {finished > 0 && <Button variant="secondary" icon={BookOpen} onClick={() => setBookOpen(true)}>Preview book</Button>}
+              {o.status === "done" && (pdf.building || pdf.starting ? (
+                <Button variant="secondary" loading aria-live="polite">Building PDF… <span className="font-mono tabular-nums">{clock(pdf.elapsed)}</span></Button>
+              ) : pdf.ready ? (
+                <>
+                  <Button variant="secondary" icon={Download} onClick={pdf.download}>Download PDF</Button>
+                  <Button variant="ghost" icon={RefreshCw} onClick={() => void pdf.build()}>Rebuild</Button>
+                </>
+              ) : (
+                <Button variant="secondary" icon={Download} onClick={() => void pdf.build()}>{pdf.file?.stale ? "Rebuild PDF" : "Build PDF"}</Button>
+              ))}
             </div>
           }
         />
@@ -195,6 +210,21 @@ export default function OrderPage() {
           )}
           {waiting && workers === 0 && (
             <motion.p key="worker" variants={notice} initial="hidden" animate="show" exit="exit" role="status" className="flex items-start gap-2 text-sm text-warn"><AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />No render worker is running. Jobs wait in the queue until one starts.</motion.p>
+          )}
+          {pdf.result && (
+            <motion.p key="pdf" variants={notice} initial="hidden" animate="show" exit="exit" role="status" className={cn("flex items-start gap-2 text-sm", pdf.result.under300.length ? "text-warn" : "text-mute")}>
+              {pdf.result.under300.length ? <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden /> : <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden />}
+              <span>
+                PDF ready: {pdf.result.pages} pages, {(pdf.result.bytes / 1e9).toFixed(2)} GB, pictures lossless at full resolution.
+                {pdf.result.under300.length > 0 && ` ${pdf.result.under300.length} ${pdf.result.under300.length === 1 ? "page prints" : "pages print"} under 300 DPI from the story art: ${pdf.result.under300.map((d) => `${d.page.replace("Page ", "p")} (${d.dpi})`).join(", ")}.`}
+              </span>
+            </motion.p>
+          )}
+          {pdf.building && (
+            <motion.p key="pdf-wait" variants={notice} initial="hidden" animate="show" exit="exit" role="status" className="flex items-start gap-2 text-sm text-mute"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden />The PDF is being built on the server; this takes several minutes. Refreshing the page does not start another build; the download starts when it is ready.</motion.p>
+          )}
+          {pdf.error && (
+            <motion.p key="pdf-err" variants={notice} initial="hidden" animate="show" exit="exit" role="alert" className="flex items-start gap-2 text-sm text-bad"><XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />The PDF could not be built: {pdf.error}</motion.p>
           )}
           {o.lastError && (
             <motion.p key="err" variants={notice} initial="hidden" animate="show" exit="exit" role="alert" className="flex items-start gap-2 text-sm text-bad"><XCircle className="mt-0.5 size-4 shrink-0" aria-hidden />{o.lastError}</motion.p>
@@ -234,6 +264,7 @@ export default function OrderPage() {
         )}
       </section>
       {o.status === "done" && <Badge tone="ok" icon={CheckCircle2}>All pages made. Review comes next.</Badge>}
+      {bookOpen && <PageFlipper preview={book.data} loading={book.isPending} title={o.name} slots={book.data?.slots} onClose={() => setBookOpen(false)} />}
     </div>
   );
 }
@@ -251,4 +282,9 @@ function BackLink() {
       <ArrowLeft className="size-4" aria-hidden />Orders
     </Link>
   );
+}
+
+/** Minutes and seconds, for a running timer. */
+function clock(s: number): string {
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }

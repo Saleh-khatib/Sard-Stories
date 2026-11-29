@@ -9,6 +9,8 @@ next-env.d.ts
 *.tsbuildinfo
 *.sqlite
 *.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
 .DS_Store
 storage/orders/
 out/m2/*/*/
@@ -20,6 +22,7 @@ sidecar/.venv/
 sidecar/__pycache__/
 out/local-test*/
 storage/models/
+storage/refs/
 # Uploaded font files: licensed to the client, kept on the server only
 storage/fonts/
 
@@ -33,3 +36,6 @@ storage/previews/
 
 # Local sample files (story PDFs) for manual checks
 test-data/*.pdf
+
+# Order test runs hold customers' photos (personal data)
+out/order-test/

@@ -12,6 +12,8 @@ export interface QaScores {
   vision: JudgeResult | null;
   visionError: string | null;
   ocr: { expected: string; reads: { model: string; text: string; error: string | null }[]; exact: boolean } | null;
+  /** What compositing adjusted on a replaced head: the softening blur (sigma) and the skin-tone shift (L, a, b). */
+  adjust?: { sharpenSigma: number | null; detailRatioBefore: number | null; skinShift: [number, number, number] | null; /** A repair's match to the character's own body skin. */ bodySkinShift?: [number, number, number] | null };
 }
 
 export interface Verdict {

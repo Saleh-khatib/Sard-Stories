@@ -21,6 +21,11 @@ export async function getDb(): Promise<Db> {
   const url = process.env.DATABASE_URL ?? DEFAULT_DB_URL;
   if (!g.__db || g.__db.url !== url) {
     const { db, client } = openDb(url);
+    if (url.startsWith("file:")) {
+      // WAL lets the app read while the render worker writes; a busy database waits briefly instead of failing.
+      await client.execute("PRAGMA journal_mode = WAL");
+      await client.execute("PRAGMA busy_timeout = 5000");
+    }
     await migrate(db, { migrationsFolder: "drizzle" });
     g.__db = { url, db, client };
   }

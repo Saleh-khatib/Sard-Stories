@@ -39,7 +39,7 @@ export async function POST(req: Request) {
       const tag = String(r.tag ?? "");
       const file = form.get(`photo-${tag}`);
       const photo = file instanceof File && file.size ? { data: Buffer.from(await file.arrayBuffer()), fileName: file.name } : undefined;
-      people.push({ tag, keep: r.keep === true, name: typeof r.name === "string" ? r.name : undefined, gender: r.gender === "boy" || r.gender === "girl" ? (r.gender as Gender) : undefined, photo });
+      people.push({ tag, keep: r.keep === true, name: typeof r.name === "string" ? r.name : undefined, gender: r.gender === "boy" || r.gender === "girl" ? (r.gender as Gender) : undefined, photo, standIn: typeof r.standIn === "string" && r.standIn ? r.standIn : undefined });
     }
     const made = await createStoryOrder(ctx, { storyId: str("storyId"), customer: { name: str("customerName"), phone: str("customerPhone"), notes: str("customerNotes") }, people }, (img) => countHeads(ctx.settings.masking, img));
     // The character sheets start at once; the order then waits at gate 1. Without Redis the order stays a draft and can be started later.

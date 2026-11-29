@@ -16,7 +16,7 @@ import { renderTokens, type SlotValue } from "@/stories/tokens";
 const money = (n: number) => `$${n.toFixed(2)}`;
 
 /** One card per character the order can personalise: name, gender, photo, or kept as drawn when it is optional. */
-function PersonCard({ slot, value, onChange }: { slot: OrderSlot; value: PersonInput; onChange: (v: PersonInput) => void }) {
+function PersonCard({ slot, value, onChange, others }: { slot: OrderSlot; value: PersonInput; onChange: (v: PersonInput) => void; /** The order's other personalised people, who can be painted in this character's place. */ others: { tag: string; name: string }[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const check = useMutation({ mutationFn: checkPhoto });
@@ -39,9 +39,20 @@ function PersonCard({ slot, value, onChange }: { slot: OrderSlot; value: PersonI
         <span className="font-mono text-xs text-mute">{`{${slot.tag}}`}</span>
         <span className="text-xs text-mute">· {slot.zones.length} {slot.zones.length === 1 ? "picture zone" : "picture zones"}</span>
         <span className="flex-1" />
-        {optional && <Check label="Keep as drawn" checked={value.keep} onChange={() => onChange({ ...value, keep: !value.keep })} />}
+        {optional && <Check label="Keep as drawn" checked={value.keep} onChange={() => onChange({ ...value, keep: !value.keep, standIn: undefined })} />}
       </div>
-      {value.keep ? <p className="text-sm text-mute">{slot.name} stays as drawn, with the name and gender in the story.</p> : (
+      {value.keep ? (
+        <div className="grid gap-2 text-sm">
+          <p className="text-mute">{value.standIn ? `${slot.name}'s places in the pictures show ${others.find((o) => o.tag === value.standIn)?.name ?? value.standIn} instead (for a family without them). The story text keeps ${slot.name}.` : `${slot.name} stays as drawn, with the name and gender in the story.`}</p>
+          {others.length > 0 && (
+            <div className="grid gap-1.5">
+              <span id={`${id}-standin`} className="font-medium">Paint in their place</span>
+              <Segmented id={`${id}-standin-pick`} label={`Who is painted in ${slot.name}'s place`} value={value.standIn ?? ""} onChange={(t) => onChange({ ...value, standIn: t || undefined })}
+                options={[{ value: "", label: `${slot.name} as drawn` }, ...others.map((o) => ({ value: o.tag, label: o.name }))]} />
+            </div>
+          )}
+        </div>
+      ) : (
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="grid content-start gap-4">
             <Field label="Child's name" hint={slot.nameMaxLength ? `At most ${slot.nameMaxLength} letters in this story.` : undefined}>
@@ -155,7 +166,7 @@ export default function NewOrderPage() {
           <section aria-labelledby="o-people" className="grid gap-3 rounded-2xl border border-line bg-surface p-4">
             <h2 id="o-people" className="font-medium">{slots.length === 1 ? "The child" : "The children"}</h2>
             <ul className="grid divide-y divide-line">
-              {slots.map((s) => people[s.tag] && <PersonCard key={s.tag} slot={s} value={people[s.tag]!} onChange={(v) => setPeople((m) => ({ ...m, [s.tag]: v }))} />)}
+              {slots.map((s) => people[s.tag] && <PersonCard key={s.tag} slot={s} value={people[s.tag]!} onChange={(v) => setPeople((m) => ({ ...m, [s.tag]: v }))} others={chosen.filter((o) => o.tag !== s.tag).map((o) => ({ tag: o.tag, name: people[o.tag]!.name.trim() || o.name }))} />)}
             </ul>
           </section>
 

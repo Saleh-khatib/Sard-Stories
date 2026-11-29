@@ -13,6 +13,8 @@ export interface Behavior {
   ocrText: (n: number, model: string) => string;
   /** Polygon (0-1000 grid) returned for mask-outline requests. */
   outline: { x: number; y: number }[];
+  /** Overrides fields of the judge's answer (likeness, reason, artifacts...) for request n. */
+  judgeFields: (n: number, ok: boolean) => Record<string, unknown>;
 }
 
 const usage = { promptTokenCount: 200, candidatesTokenCount: 1120, candidatesTokensDetails: [{ modality: "IMAGE", tokenCount: 1120 }] };
@@ -31,7 +33,7 @@ export async function fakeClient(b: Partial<Behavior> = {}): Promise<{ client: G
   };
   const calls: Call[] = [];
   let judgeN = 0, ocrN = 0;
-  const behavior: Behavior = { judgePass: () => true, ocrText: () => "OMAR 10", outline: [{ x: 400, y: 200 }, { x: 600, y: 200 }, { x: 600, y: 500 }, { x: 400, y: 500 }], ...b };
+  const behavior: Behavior = { judgePass: () => true, ocrText: () => "OMAR 10", outline: [{ x: 400, y: 200 }, { x: 600, y: 200 }, { x: 600, y: 500 }, { x: 400, y: 500 }], judgeFields: () => ({}), ...b };
   const client = {
     models: {
       generateContent: async (req: { model: string; contents: { parts: { text?: string }[] }[]; config: { responseJsonSchema?: { properties?: Record<string, unknown> }; imageConfig?: { aspectRatio?: string } } }) => {
@@ -39,8 +41,9 @@ export async function fakeClient(b: Partial<Behavior> = {}): Promise<{ client: G
         const props = Object.keys(req.config.responseJsonSchema?.properties ?? {});
         if (props.includes("likeness")) {
           calls.push({ kind: "judge", model: req.model, prompt });
-          const ok = behavior.judgePass(judgeN++);
-          const text = JSON.stringify({ likeness: ok ? 9 : 3, featureMatch: 9, styleMatch: 9, overall: ok ? 9 : 3, artifacts: [], extraFaces: false, pass: ok, reason: ok ? "good" : "looks wrong" });
+          const n = judgeN++;
+          const ok = behavior.judgePass(n);
+          const text = JSON.stringify({ likeness: ok ? 9 : 3, featureMatch: 9, styleMatch: 9, overall: ok ? 9 : 3, artifacts: [], extraFaces: false, pass: ok, reason: ok ? "good" : "looks wrong", ...behavior.judgeFields(n, ok) });
           return { text, usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 80 } };
         }
         if (props.length === 1 && props[0] === "text") {
