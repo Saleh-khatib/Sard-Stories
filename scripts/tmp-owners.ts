@@ -1,0 +1,14 @@
+import { openDb } from "../src/db/client";
+import { orderOwners, paintedZones } from "../src/orders/service";
+import { instances, orderScenes } from "../src/db/schema";
+import { eq, inArray } from "drizzle-orm";
+const { db } = openDb();
+const id = process.argv[2]!;
+const links = await db.select().from(orderScenes).where(eq(orderScenes.orderId, id));
+const zones = await db.select().from(instances).where(inArray(instances.sceneId, links.map((l) => l.sceneId)));
+const own = await orderOwners(db, id);
+const p = paintedZones(zones, own);
+for (const z of p.filter((z) => /-p1[13]$/.test(z.sceneId))) console.log(z.sceneId.split("-").pop(), z.slotKey, z.kind, "→", z.owner, z.stage);
+const stages = new Map<string, Set<string>>(); for (const z of p) if (z.kind !== "art_text") (stages.get(z.owner) ?? stages.set(z.owner, new Set()).get(z.owner)!).add(z.stage);
+console.log("sheets needed:", [...stages].map(([o, s]) => `${o}: child,${[...s].join(",")}`).join(" | "));
+process.exit(0);

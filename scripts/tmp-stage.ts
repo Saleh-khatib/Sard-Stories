@@ -1,0 +1,20 @@
+// One-off: move one stage sheet of one person to the history (optionally with a corrected card) and queue it again.
+import "dotenv/config";
+import { eq } from "drizzle-orm";
+import { getDb } from "../src/db/client";
+import { childProfiles, orders, type AgeStage } from "../src/db/schema";
+import { enqueueOrder } from "../src/queue/render-queue";
+import { withQueue } from "../src/server/render-queue";
+import { loadSettings } from "../src/settings/load";
+const [orderId, tag, stage, cardJson] = process.argv.slice(2) as [string, string, AgeStage, string | undefined];
+const db = await getDb();
+const s = await loadSettings(db);
+const [p] = await db.select().from(childProfiles).where(eq(childProfiles.id, `${orderId}-${tag}`));
+const r = p!.sheets[stage]!;
+const { [stage]: _gone, ...rest } = p!.sheets;
+void _gone;
+await db.update(childProfiles).set({ sheets: rest, sheetHistory: [...(p!.sheetHistory ?? []), { stage, path: r.path, costUsd: r.costUsd, version: r.version ?? 1, approved: r.approved, replacedAt: new Date().toISOString() }], ...(cardJson ? { featureCard: JSON.parse(cardJson) } : {}) }).where(eq(childProfiles.id, p!.id));
+await db.update(orders).set({ status: "sheets" }).where(eq(orders.id, orderId));
+await withQueue(s.queue.name, (q) => enqueueOrder(q, orderId, { tag }));
+console.log("queued", tag, stage);
+process.exit(0);

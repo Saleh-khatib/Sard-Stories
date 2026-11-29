@@ -1,0 +1,13 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { renderTokens } from "../src/stories/tokens";
+import { bookPages } from "../src/stories/book";
+const [inp, out] = process.argv.slice(2) as [string, string];
+const b = JSON.parse(readFileSync(inp, "utf8"));
+const order = bookPages(b.pages, b.readingDirection === "rtl");
+const numOf = new Map<string, number>(); for (const p of order) if (p.pageId && !numOf.has(p.pageId)) numOf.set(p.pageId, p.number);
+const rows = (b.texts as { pageId: string; text: string; box: { y: number } }[]).map((t) => ({ n: numOf.get(t.pageId) ?? 0, y: t.box.y, raw: t.text, text: renderTokens(t.text, b.slots) })).sort((a, z) => a.n - z.n || a.y - z.y);
+let md = `# ${b.name} — Ayah's text (version ${b.version})\n\n`;
+for (const r of rows) md += `**Page ${r.n}**\n\n${r.text.trim().replace(/\n/g, "  \n")}\n\n`;
+writeFileSync(out, md);
+console.log(rows.length, "texts");
+for (const r of rows) if (/\b(he|him|his|boy|son|brother)\b/i.test(r.text)) console.log("CHECK p" + r.n + ": " + r.text.replace(/\n/g, " ").slice(0, 160));

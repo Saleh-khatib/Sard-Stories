@@ -1,0 +1,15 @@
+import "dotenv/config";
+import { desc, eq, like } from "drizzle-orm";
+import { getDb } from "../src/db/client";
+import { instances, sceneResults } from "../src/db/schema";
+const orderId = process.argv[2]!;
+const db = await getDb();
+const rows = await db.select().from(sceneResults).where(eq(sceneResults.orderId, orderId)).orderBy(desc(sceneResults.id));
+const latest = new Map<string, (typeof rows)[number]>();
+for (const r of rows) if (!latest.has(r.sceneId)) latest.set(r.sceneId, r);
+const ins = await db.select().from(instances).where(like(instances.sceneId, "world-cup-dream-68e198-v19-%"));
+const needing = new Set(ins.filter((i) => i.kind !== "fixed_person").map((i) => i.sceneId));
+const missing = [...needing].filter((s) => !latest.has(s));
+const notDone = [...latest.values()].filter((r) => r.status !== "done").map((r) => r.sceneId);
+console.log(JSON.stringify({ scenesNeedingEdits: needing.size, withResult: latest.size, missing, notDone }));
+process.exit(0);
