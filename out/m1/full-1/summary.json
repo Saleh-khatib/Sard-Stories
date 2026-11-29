@@ -1208,7 +1208,7 @@
   "thresholds": {
     "edgeSsimMin": 0.4,
     "seamDeltaMax": 16,
-    "sharpnessRatioMin": 2,
+    "sharpnessRelMin": 0.5,
     "visionScoreMin": 8,
     "maxAutoRetries": 2
   }
