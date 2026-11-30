@@ -39,3 +39,5 @@ test-data/*.pdf
 
 # Order test runs hold customers' photos (personal data)
 out/order-test/
+*.sqlite.*.bak-shm
+*.sqlite.*.bak-wal
