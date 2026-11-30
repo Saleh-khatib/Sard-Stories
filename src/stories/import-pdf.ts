@@ -136,7 +136,14 @@ export async function importPdf(ctx: Ctx, storyId: string, data: Uint8Array, opt
         };
         // A little room either side, so the words wrap as the designer's box did.
         const pad = 0.15 * t.sizePt;
-        const box = { x: (t.box.x - pad) * kx, y: t.box.y * ky, w: (t.box.w + 2 * pad) * kx, h: t.box.h * ky };
+        // The words' outline is shorter than their lines at their line height, and a box shorter than that would
+        // shrink the text below the designer's size: the box gets the full height, round the same middle.
+        // Blank lines between paragraphs take a line each when the text is set.
+        const blank = t.text.split("\n").filter((l) => !l.trim()).length;
+        const h = Math.max(t.box.h, (t.lines + blank) * t.sizePt * look.lineHeight);
+        // Whole pixels, rounded up, so the box never ends up a fraction short.
+        const hPx = Math.ceil(h * ky) + 1;
+        const box = { x: (t.box.x - pad) * kx, y: (t.box.y + t.box.h / 2) * ky - hPx / 2, w: (t.box.w + 2 * pad) * kx, h: hPx };
         await saveText(ctx, storyId, { pageId: pic.id, style: style.name, text: t.text, look, box });
         fontUse.set(t.font, (fontUse.get(t.font) ?? 0) + 1);
         report.texts++;

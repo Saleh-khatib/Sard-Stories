@@ -120,6 +120,8 @@ describe("reading a designer's PDF", () => {
     const [narration, look] = r.texts;
     expect(narration).toMatchObject({ font: "Helvetica", sizePt: 20, color: "#ffffff", align: "left", glowPt: 0, baked: false });
     expect(narration!.lineHeight).toBeCloseTo(28 / 20, 2);
+    // Two wrapped lines and "The end.": the words were set on three lines.
+    expect(narration!.lines).toBe(3);
     // Its box starts at the words and runs from the first line's top to the last line's bottom.
     expect(narration!.box.x).toBeCloseTo(100, 0);
     expect(narration!.box.y).toBeLessThan(H - 300);
@@ -225,6 +227,13 @@ describe("importing a designer's PDF into a story", () => {
     const narration = (await texts()).find((t) => t.text.startsWith("She sat"))!;
     // 2400 px pictures: four times the PDF's 600 px art.
     expect(narration.box!.x).toBeCloseTo((100 - 3) * (2400 / W), 0);
+    // Tall enough for its four lines (three of words, one blank) at the designer's size and line height, so the
+    // text is not shrunk below it, and centred on the words where the designer put them.
+    const ky = 1080 / H;
+    expect(narration.box!.h).toBeGreaterThanOrEqual(4 * 20 * 1.4 * ky - 0.01);
+    const s2 = await (await openPdf(new Uint8Array(PDF))).sheet(1);
+    const src = (await importTexts(s2, tune, async () => null)).texts.find((t) => t.text.startsWith("She sat"))!;
+    expect(Math.abs(narration.box!.y + narration.box!.h / 2 - (src.box.y + src.box.h / 2) * ky)).toBeLessThanOrEqual(1);
     expect(narration.look!.font).toBe("0123456789abcdef.ttf");
   });
 

@@ -32,6 +32,8 @@ export type ImportedText = {
   color: string;
   align: TextAlign;
   lineHeight: number;
+  /** How many lines the designer's box set the words on. */
+  lines: number;
   glowPt: number;
   glowColor: string;
   /** The letters were only in the effect picture: their colour was read from it. */
@@ -268,7 +270,7 @@ export async function importTexts(sheet: PdfSheet, t: ImportTuning, pixelsOf: (n
     }
     texts.push({
       text: wordsOf(g.paras, lineGap), box, font, otherFonts: fonts.filter((f) => f !== font), sizePt: Math.round(first.size * 10) / 10, color,
-      align: alignOf(lines, t), lineHeight: lines.length > 1 ? Math.round((lineGap / first.size) * 100) / 100 : 1.2,
+      align: alignOf(lines, t), lineHeight: lines.length > 1 ? Math.round((lineGap / first.size) * 100) / 100 : 1.2, lines: lines.length,
       glowPt, glowColor, baked, effect: !!g.effect, skewed: g.paras.some((p) => p.skewed),
     });
   }
