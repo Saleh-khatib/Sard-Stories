@@ -1,0 +1,12 @@
+import "dotenv/config";
+import { getDb } from "../src/db/client";
+import { orderBook } from "../src/orders/book";
+import { bookDpi } from "../src/orders/pdf";
+const db = await getDb();
+const id = process.argv[2]!;
+const b = await orderBook(db, id);
+console.log(JSON.stringify(b.pageSize));
+const dpi = await bookDpi(db, id);
+console.log(JSON.stringify(dpi.filter((d) => d.dpi < 300)));
+for (const p of b.pages) console.log(p.number, p.id, p.layout, p.width, p.height, p.url);
+process.exit(0);

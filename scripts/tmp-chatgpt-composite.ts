@@ -29,7 +29,7 @@ const box = (kitInfo?.box ?? inputs.cropBox) as { left: number; top: number; wid
 const [cur] = await db.select().from(sceneResults).where(and(eq(sceneResults.orderId, orderId), eq(sceneResults.sceneId, scene!.id))).orderBy(desc(sceneResults.id)).limit(1);
 const page = await readFile(process.env.BASE === "current" && cur?.path ? cur.path : scene!.originalPath);
 const hair = join(STORAGE_ROOT, "orders", orderId, "masks", `${instanceId}-hair.png`);
-let mask: Buffer = await readFile(inputs.longHair && existsSync(hair) ? hair : inst!.maskPath);
+let mask: Buffer = await readFile(process.env.MASK ?? (inputs.longHair && existsSync(hair) ? hair : inst!.maskPath));
 if (process.env.FILL_HOLES) mask = await fillHoles(mask);
 // Fill black areas fully enclosed by white (pinholes that would let the original show through).
 async function fillHoles(png: Buffer): Promise<Buffer> {

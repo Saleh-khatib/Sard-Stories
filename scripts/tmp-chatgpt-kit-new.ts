@@ -23,7 +23,9 @@ const [inst] = await db.select().from(instances).where(eq(instances.id, instance
 const [scene] = await db.select().from(scenes).where(eq(scenes.id, inst!.sceneId));
 const page = await readFile(scene!.originalPath);
 const others = (await db.select().from(instances).where(eq(instances.sceneId, inst!.sceneId))).filter((o) => o.id !== instanceId);
-const [main] = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
+const profiles = await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId));
+// The person painted into this zone (Mom, Dad...) by the zone's slot; the hero's profile otherwise.
+const main = profiles.find((p) => p.slotKey === inst!.slotKey) ?? profiles[0];
 let mask: Buffer = await readFile(inst!.maskPath);
 const card = main!.featureCard as { hairStyle?: string };
 if (!process.env.NOHAIR && isLongHair(card.hairStyle, settings.masking.longHairWords)) {
