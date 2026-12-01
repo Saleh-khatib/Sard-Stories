@@ -33,7 +33,7 @@ export async function orderBook(db: Db, orderId: string): Promise<OrderBook> {
 
   const slots: Record<string, SlotValue> = {};
   for (const c of base.characters) slots[c.tag] = { name: c.name, gender: c.gender ?? c.allowedGenders[0] ?? "boy" };
-  for (const p of await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId))) slots[p.slotKey] = { name: p.name, gender: p.gender };
+  for (const p of await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId))) slots[p.slotKey] = { name: p.name, gender: p.gender, ...(p.fullName ? { fullName: p.fullName } : {}) };
 
   return { ...base, name: o.name, pages: base.pages.map((p) => { const path = made.get(p.number); return path ? { ...p, url: urlOf(path) } : p; }), slots };
 }

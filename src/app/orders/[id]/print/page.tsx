@@ -47,9 +47,11 @@ export default function PrintBook({ params }: { params: Promise<{ id: string }> 
     void (async () => {
       await Promise.all(b.styles.map((s) => s.font).filter((f): f is string => !!f).map(loadFont));
       await document.fonts.ready;
+      // The text is set again in the real fonts, then each glow picture is drawn from it (up to 10 s).
+      for (let i = 0; i < 100 && document.querySelector("[data-glow='pending']"); i++) await new Promise((r) => setTimeout(r, 100));
       await Promise.all([...document.images].map((img) => img.decode().catch(() => undefined)));
       await new Promise((r) => setTimeout(r, 500));
-      if (live) setReady([...document.images].every((img) => img.complete && img.naturalWidth > 0));
+      if (live) setReady(!document.querySelector("[data-glow='pending']") && [...document.images].every((img) => img.complete && img.naturalWidth > 0));
     })();
     return () => { live = false; };
   }, [b, sheets]);
@@ -72,7 +74,7 @@ export default function PrintBook({ params }: { params: Promise<{ id: string }> 
               <div className="absolute top-0" style={{ left: -region.x0 * sheetW, width: sheetW, height: pageH }}>
                 <div className="absolute text-black" style={{ left: (sheetW - dw) / 2, top: (pageH - dh) / 2, width: dw, height: dh }}>
                   <img src={pic.url} alt="" decoding="sync" loading="eager" className="block size-full max-w-none" />
-                  <TextLayer texts={textsOn.get(pic.id) ?? []} scale={s} perMm={pxPerMm(pic, size)} slots={b.slots} rtl={rtl} styles={b.styles} />
+                  <TextLayer texts={textsOn.get(pic.id) ?? []} scale={s} perMm={pxPerMm(pic, size)} slots={b.slots} rtl={rtl} styles={b.styles} pictureGlow />
                 </div>
               </div>
             )}

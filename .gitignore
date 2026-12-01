@@ -41,3 +41,9 @@ test-data/*.pdf
 out/order-test/
 *.sqlite.*.bak-shm
 *.sqlite.*.bak-wal
+# order photos and ChatGPT results, and other database backup names, never go to git
+test-data/kian-chatgpt/
+test-data/*.zip
+storage/*.sqlite.bak*
+storage/app.sqlite.before-*
+out/

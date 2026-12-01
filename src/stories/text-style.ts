@@ -45,10 +45,15 @@ export function fitStyled(words: string, box: { w: number; h: number }, style: P
   return { ...fitText(words, box, measure, { lineHeight: style.lineHeight, max: target, min: (target * style.minShrinkPct) / 100 }), target };
 }
 
+/** The glow's blur radius in box units: 0 when the style has none. Without a page size it keeps its share of the letter size. */
+export function glowRadius(style: Pick<TextStyle, "glowPt">, perMm: number | null, size: number, sizePt: number): number {
+  if (!style.glowPt) return 0;
+  return perMm == null ? (size * style.glowPt) / sizePt : style.glowPt * MM_PER_PT * perMm;
+}
+
 /** The glow as a CSS text-shadow at a size in box units, or undefined when the style has none. */
 export function glowShadow(style: Pick<TextStyle, "glowPt" | "glowColor">, perMm: number | null, size: number, sizePt: number): string | undefined {
-  if (!style.glowPt) return undefined;
-  // Without a page size the glow keeps its share of the letter size.
-  const r = perMm == null ? (size * style.glowPt) / sizePt : style.glowPt * MM_PER_PT * perMm;
+  const r = glowRadius(style, perMm, size, sizePt);
+  if (!r) return undefined;
   return `0 0 ${r.toFixed(2)}px ${style.glowColor}, 0 0 ${(r / 2).toFixed(2)}px ${style.glowColor}`;
 }

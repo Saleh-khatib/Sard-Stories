@@ -31,10 +31,17 @@ describe("story text tokens", () => {
     expect(renderTokens("ذهب {hero} إلى {hero:ابنه|ابنتها}", { hero: { name: "صالح", gender: "girl" } })).toBe("ذهب صالح إلى ابنتها");
     expect(renderTokens("{dad} stays", slots)).toBe("{dad} stays");
   });
+  it("shows the full name where the story asks for it, and the name when the order gives none", () => {
+    const named = { hero: { name: "Kian", gender: "boy" as const, fullName: "Kian Madanat" } };
+    expect(renderTokens("{hero.full} & the Star: {hero} smiled. {HERO.full}", named)).toBe("Kian Madanat & the Star: Kian smiled. KIAN MADANAT");
+    expect(renderTokens("{hero.full} &", slots)).toBe("Saleh &");
+    expect(renderTokens("{hero.full} &", { hero: { name: "Kian", gender: "boy", fullName: "  " } })).toBe("Kian &");
+    expect(tokenProblems("{hero.full} &", ["hero"])).toEqual([]);
+  });
   it("reports tokens that would not render", () => {
     expect(tokenProblems("{hero} and {hero.his} {hero:boy|girl}", ["hero"])).toEqual([]);
     expect(tokenProblems("{dad} and {hero.her} and {hero", ["hero"]).map((p) => p.message)).toEqual([
-      "{dad} is not a character in this story", ".her is not a pronoun form (use he, him, his, hers or himself)", "A brace is not closed, or a token is written wrongly",
+      "{dad} is not a character in this story", ".her is not a pronoun form (use he, him, his, hers or himself), or .full for the full name", "A brace is not closed, or a token is written wrongly",
     ]);
   });
 });

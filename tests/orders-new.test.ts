@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { openMemoryDb } from "../src/db/client";
+import { orderBook } from "../src/orders/book";
 import { childProfiles, orderScenes, orders, storyPages } from "../src/db/schema";
 import { createStoryOrder, listOrders, orderForm } from "../src/orders/story-orders";
 import { orderEstimate } from "../src/pipeline/estimate";
@@ -127,5 +128,13 @@ describe("new orders", () => {
 
     const list = await listOrders(ctx);
     expect(list.map((r) => [r.storyName, r.customer, r.children.map((c) => c.name)])).toEqual(expect.arrayContaining([["Snow Day", "Layla", ["Omar"]], ["Snow Day", "Layla", ["Omar", "Sami"]]]));
+
+    // A full name is kept for the places the story shows it; one that only repeats the name is not.
+    const full = await createStoryOrder(ctx, { ...base, people: [{ tag: "hero", name: "Kian", fullName: "  Kian   Madanat ", gender: "boy", photo: { data: sharpPhoto, fileName: "k.jpg" } }, { tag: "pal", keep: true }] }, async () => 1);
+    expect((await db.select().from(childProfiles).where(eq(childProfiles.orderId, full.id)))[0]!.fullName).toBe("Kian Madanat");
+    expect((await orderBook(db, full.id)).slots.hero).toMatchObject({ name: "Kian", fullName: "Kian Madanat" });
+    expect(kids[0]!.fullName).toBeNull();
+    const same = await createStoryOrder(ctx, { ...base, people: [{ tag: "hero", name: "Kian", fullName: "Kian", gender: "boy", photo: { data: sharpPhoto, fileName: "k.jpg" } }, { tag: "pal", keep: true }] }, async () => 1);
+    expect((await db.select().from(childProfiles).where(eq(childProfiles.orderId, same.id)))[0]!.fullName).toBeNull();
   });
 });

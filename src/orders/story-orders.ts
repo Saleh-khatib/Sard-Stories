@@ -67,6 +67,8 @@ async function liveVersion(ctx: Ctx, storyId: string) {
 
 export type NewOrderPerson = {
   tag: string; keep?: boolean; name?: string; gender?: Gender; photo?: { data: Buffer; fileName: string };
+  /** The full name, where the story shows it ({tag.full}); empty reads as the name. */
+  fullName?: string;
   /** With `keep`: paint this character's zones as another personalised person of the order (their tag) instead of as drawn. */
   standIn?: string;
 };
@@ -87,7 +89,7 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
   const snap = version.snapshot;
   const slots = orderSlots(snap, ctx.settings);
 
-  const chosen: { slot: OrderSlot; name: string; gender: Gender; photo: { data: Buffer; fileName: string } }[] = [];
+  const chosen: { slot: OrderSlot; name: string; fullName: string | null; gender: Gender; photo: { data: Buffer; fileName: string } }[] = [];
   for (const slot of slots) {
     if (slot.personalise === "never") continue;
     const p = input.people.find((x) => x.tag === slot.tag);
@@ -100,7 +102,9 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
     if (slot.nameMaxLength && [...name].length > slot.nameMaxLength) throw new ValidationError(`${slot.name}: the name can have at most ${slot.nameMaxLength} letters in this story`, 400);
     if (!p.gender || !slot.allowedGenders.includes(p.gender)) throw new ValidationError(`${slot.name}: choose ${slot.allowedGenders.length === 1 ? `${slot.allowedGenders[0]}, the only gender this story allows` : "boy or girl"}`, 400);
     if (!p.photo?.data.length) throw new ValidationError(`Add a photo for ${slot.name}`, 400);
-    chosen.push({ slot, name, gender: p.gender, photo: p.photo });
+    // A full name that is just the name adds nothing: it is kept only when it says more.
+    const full = p.fullName?.trim().replace(/\s+/g, " ") ?? "";
+    chosen.push({ slot, name, fullName: full && full !== name ? full : null, gender: p.gender, photo: p.photo });
   }
   const unknown = input.people.filter((p) => !slots.some((s) => s.tag === p.tag));
   if (unknown.length) throw new ValidationError(`${unknown.map((u) => `{${u.tag}}`).join(", ")} is not a character in this story`, 400);
@@ -139,7 +143,7 @@ export async function createStoryOrder(ctx: Ctx, input: NewOrder, countFaces?: (
       storyId: story.id, storyVersion: version.number, customerName: customer, customerPhone: input.customer.phone?.trim() || null, customerNotes: input.customer.notes?.trim() || null, standIns: Object.keys(standIns).length ? standIns : null });
     for (const sceneId of sceneIds) await tx.insert(orderScenes).values({ orderId: id, sceneId });
     for (const [i, c] of chosen.entries()) {
-      await tx.insert(childProfiles).values({ id: `${id}-${c.slot.tag}`, orderId: id, slotKey: c.slot.tag, name: c.name, gender: c.gender, photoPath: files[i]!.path, sheets: {}, photoCheck: checks[c.slot.tag] });
+      await tx.insert(childProfiles).values({ id: `${id}-${c.slot.tag}`, orderId: id, slotKey: c.slot.tag, name: c.name, fullName: c.fullName, gender: c.gender, photoPath: files[i]!.path, sheets: {}, photoCheck: checks[c.slot.tag] });
     }
   });
   return { id, estimateUsd: est.usd, checks };

@@ -1,6 +1,7 @@
 /**
  * Story text tokens, as the import template defines them (Tokens sheet):
  *   {hero}            the name as typed          {HERO}       the name in capitals
+ *   {hero.full}       the full name, when the order gives one (the cover's "Kian Madanat"), else the name
  *   {hero.he}         he / she                   {hero.He}    He / She
  *   {hero.him} {hero.Him} {hero.his} {hero.His} {hero.hers} {hero.himself}
  *   {hero:boy|girl}   any gendered word, in any language: {hero:son|daughter}
@@ -8,7 +9,7 @@
  */
 
 export type Gender = "boy" | "girl";
-export type SlotValue = { name: string; gender: Gender };
+export type SlotValue = { name: string; gender: Gender; /** The full name; missing or empty reads as the name. */ fullName?: string | null };
 
 const PRONOUNS: Record<string, [string, string]> = {
   he: ["he", "she"], He: ["He", "She"],
@@ -27,6 +28,7 @@ export function renderTokens(text: string, slots: Record<string, SlotValue>): st
     const v = slots[slot] ?? slots[slot.toLowerCase()];
     if (!v) return whole;
     if (boy !== undefined) return v.gender === "boy" ? boy : girl ?? "";
+    if (form === "full") { const full = v.fullName?.trim() || v.name; return isUpper ? full.toUpperCase() : full; }
     if (form) { const p = PRONOUNS[form]; return p ? p[v.gender === "boy" ? 0 : 1] : whole; }
     return isUpper ? v.name.toUpperCase() : v.name;
   });
@@ -50,7 +52,7 @@ export function tokenProblems(text: string, slots: string[], opts: { ages?: Reco
     if (!known.has(key)) {
       const person = ages.get(key);
       out.push({ token: whole, message: person ? `{${slot}} is an age of a character: use {${person}}, the text is the same at every age` : `{${slot}} is not a character in this story` });
-    } else if (form && !PRONOUNS[form]) out.push({ token: whole, message: `.${form} is not a pronoun form (use he, him, his, hers or himself)` });
+    } else if (form && form !== "full" && !PRONOUNS[form]) out.push({ token: whole, message: `.${form} is not a pronoun form (use he, him, his, hers or himself), or .full for the full name` });
     else if (boy !== undefined) {
       const may = allowed.get(key) ?? ["boy", "girl"];
       const missing = (["boy", "girl"] as const).filter((g) => may.includes(g) && !(g === "boy" ? boy : girl)!.trim());
@@ -66,6 +68,7 @@ export function tokenProblems(text: string, slots: string[], opts: { ages?: Reco
 export const tokenChoices = (tag: string): { token: string; label: string }[] => [
   { token: `{${tag}}`, label: "Name" },
   { token: `{${tag.toUpperCase()}}`, label: "NAME" },
+  { token: `{${tag}.full}`, label: "Full name" },
   { token: `{${tag}.he}`, label: "he / she" },
   { token: `{${tag}.He}`, label: "He / She" },
   { token: `{${tag}.him}`, label: "him / her" },

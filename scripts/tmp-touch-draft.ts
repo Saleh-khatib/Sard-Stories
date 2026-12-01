@@ -1,7 +1,6 @@
-// One-off: mark a story working copy as changed (after edits made outside the app), so it can be published. usage: STORY_ID
-import "dotenv/config";
-import { getDb } from "../src/db/client";
+// One-off: opens a draft of a story after its mask files were changed on disk (the editor does this when masks are saved in the app).
+import { openDb } from "../src/db/client";
 import { touchDraft } from "../src/stories/versions";
-await touchDraft(await getDb(), process.argv[2]!);
-console.log("draft started");
+const { db } = openDb();
+await touchDraft(db, process.argv[2]!, "claude");
 process.exit(0);

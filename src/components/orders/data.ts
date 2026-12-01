@@ -13,7 +13,7 @@ import type { OrderEstimateSettings } from "@/pipeline/estimate";
 import { api } from "../cast/data";
 
 export type OrderForm = { storyId: string; name: string; version: number; slots: OrderSlot[]; estimate: OrderEstimateSettings };
-export type PersonInput = { tag: string; keep: boolean; name: string; gender: "boy" | "girl" | null; photo: File | null; /** With `keep`: painted as this other person of the order instead of as drawn. */ standIn?: string };
+export type PersonInput = { tag: string; keep: boolean; name: string; /** Where the story shows it ({tag.full}); empty reads as the name. */ fullName?: string; gender: "boy" | "girl" | null; photo: File | null; /** With `keep`: painted as this other person of the order instead of as drawn. */ standIn?: string };
 
 export const orderKeys = { all: ["orders"] as const, form: (story: string) => ["orders", "form", story] as const, one: (id: string) => ["orders", "one", id] as const, book: (id: string) => ["orders", "book", id] as const };
 
@@ -41,7 +41,7 @@ export function useCreateOrder() {
       fd.set("customerName", o.customer.name);
       fd.set("customerPhone", o.customer.phone);
       fd.set("customerNotes", o.customer.notes);
-      fd.set("people", JSON.stringify(o.people.map((p) => (p.keep ? { tag: p.tag, keep: true, standIn: p.standIn || undefined } : { tag: p.tag, name: p.name, gender: p.gender }))));
+      fd.set("people", JSON.stringify(o.people.map((p) => (p.keep ? { tag: p.tag, keep: true, standIn: p.standIn || undefined } : { tag: p.tag, name: p.name, fullName: p.fullName?.trim() || undefined, gender: p.gender }))));
       for (const p of o.people) if (!p.keep && p.photo) fd.set(`photo-${p.tag}`, p.photo);
       return api<{ order: { id: string; estimateUsd: number }; queued: boolean; queueError: string | null }>("/api/orders", { method: "POST", body: fd }).then((r) => ({ ...r.order, queued: r.queued, queueError: r.queueError }));
     },

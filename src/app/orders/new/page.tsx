@@ -16,7 +16,7 @@ import { renderTokens, type SlotValue } from "@/stories/tokens";
 const money = (n: number) => `$${n.toFixed(2)}`;
 
 /** One card per character the order can personalise: name, gender, photo, or kept as drawn when it is optional. */
-function PersonCard({ slot, value, onChange, others }: { slot: OrderSlot; value: PersonInput; onChange: (v: PersonInput) => void; /** The order's other personalised people, who can be painted in this character's place. */ others: { tag: string; name: string }[] }) {
+function PersonCard({ slot, value, onChange, others, fullOn }: { slot: OrderSlot; value: PersonInput; onChange: (v: PersonInput) => void; /** The order's other personalised people, who can be painted in this character's place. */ others: { tag: string; name: string }[]; /** Pages where the story shows the full name ({tag.full}); empty hides the field. */ fullOn: number[] }) {
   const input = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState<string | null>(null);
   const check = useMutation({ mutationFn: checkPhoto });
@@ -58,6 +58,11 @@ function PersonCard({ slot, value, onChange, others }: { slot: OrderSlot; value:
             <Field label="Child's name" hint={slot.nameMaxLength ? `At most ${slot.nameMaxLength} letters in this story.` : undefined}>
               <input value={value.name} maxLength={slot.nameMaxLength ?? undefined} onChange={(e) => onChange({ ...value, name: e.target.value })} autoComplete="off" className={cn(fieldCls, "font-normal")} />
             </Field>
+            {fullOn.length > 0 && (
+              <Field label="Full name (optional)" hint={`Shown on ${fullOn.length === 1 ? "page" : "pages"} ${fullOn.join(", ")}${fullOn.includes(1) ? " (the cover)" : ""}. Left empty, the name is shown.`}>
+                <input value={value.fullName ?? ""} onChange={(e) => onChange({ ...value, fullName: e.target.value })} autoComplete="off" className={cn(fieldCls, "font-normal")} />
+              </Field>
+            )}
             <div className="grid gap-1.5 text-sm font-medium">
               <span id={`${id}-g`}>Gender</span>
               <Segmented id={`${id}-gender`} label={`${slot.name}'s gender`} value={value.gender ?? ""} onChange={(g) => onChange({ ...value, gender: g as "boy" | "girl" })}
@@ -113,10 +118,12 @@ export default function NewOrderPage() {
   const textSlots: Record<string, SlotValue> = Object.fromEntries((form.data?.slots ?? []).map((s) => {
     const p = people[s.tag];
     const drawn = { name: s.name, gender: s.gender ?? s.allowedGenders[0] ?? "boy" };
-    return [s.tag, p && !p.keep && s.personalise !== "never" ? { name: p.name.trim() || s.name, gender: p.gender ?? drawn.gender } : drawn];
+    return [s.tag, p && !p.keep && s.personalise !== "never" ? { name: p.name.trim() || s.name, fullName: p.fullName, gender: p.gender ?? drawn.gender } : drawn];
   }));
   const pageNo = new Map((flip.data?.pages ?? []).map((p) => [p.id, p.number]));
   const lines = (flip.data?.texts ?? []).filter((t) => /\{[A-Za-z]/.test(t.text));
+  // The pages each character's full name shows on, for its card's full-name field.
+  const fullOn = (tag: string) => [...new Set(lines.filter((t) => new RegExp(`\\{${tag}\\.full\\}`, "i").test(t.text)).map((t) => pageNo.get(t.pageId)).filter((n): n is number => n != null))].sort((x, y) => x - y);
   const est = form.data ? orderEstimate(chosen, form.data.estimate) : null;
   const missing = [
     !customer.name.trim() && "the customer's name",
@@ -166,7 +173,7 @@ export default function NewOrderPage() {
           <section aria-labelledby="o-people" className="grid gap-3 rounded-2xl border border-line bg-surface p-4">
             <h2 id="o-people" className="font-medium">{slots.length === 1 ? "The child" : "The children"}</h2>
             <ul className="grid divide-y divide-line">
-              {slots.map((s) => people[s.tag] && <PersonCard key={s.tag} slot={s} value={people[s.tag]!} onChange={(v) => setPeople((m) => ({ ...m, [s.tag]: v }))} others={chosen.filter((o) => o.tag !== s.tag).map((o) => ({ tag: o.tag, name: people[o.tag]!.name.trim() || o.name }))} />)}
+              {slots.map((s) => people[s.tag] && <PersonCard key={s.tag} slot={s} value={people[s.tag]!} onChange={(v) => setPeople((m) => ({ ...m, [s.tag]: v }))} others={chosen.filter((o) => o.tag !== s.tag).map((o) => ({ tag: o.tag, name: people[o.tag]!.name.trim() || o.name }))} fullOn={fullOn(s.tag)} />)}
             </ul>
           </section>
 

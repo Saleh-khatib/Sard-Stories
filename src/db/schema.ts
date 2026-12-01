@@ -93,6 +93,8 @@ export const childProfiles = sqliteTable("child_profiles", {
   orderId: text("order_id").notNull().references(() => orders.id),
   slotKey: text("slot_key").notNull().default("hero"),
   name: text("name").notNull(),
+  /** The full name, for the places a story shows it ({hero.full}, such as the cover); null reads as the name. */
+  fullName: text("full_name"),
   gender: text("gender").$type<"boy" | "girl">().notNull(),
   photoPath: text("photo_path").notNull(),
   featureCard: text("feature_card", { mode: "json" }).$type<Record<string, unknown>>(),

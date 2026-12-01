@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TextLook, TextStyle } from "@/settings/schema";
 import type { Box } from "@/stories/book";
 import { previewGender } from "@/stories/characters";
 import { canvasMeasure, type Measure } from "@/stories/text-fit";
-import { fitStyled, glowShadow, lookOf, type StyledFit } from "@/stories/text-style";
+import { fitStyled, glowRadius, glowShadow, lookOf, type StyledFit } from "@/stories/text-style";
 import { renderTokens, type SlotValue } from "@/stories/tokens";
 
 /**
@@ -90,9 +90,11 @@ const justify = { left: "items-start", center: "items-center", right: "items-end
  * (the same size as the picture as shown); `scale` is shown pixels per picture pixel and `perMm` picture pixels
  * per printed millimetre (null with no page size).
  */
-export function TextLayer({ texts, scale, perMm, slots, rtl, styles }: {
+export function TextLayer({ texts, scale, perMm, slots, rtl, styles, pictureGlow = false }: {
   texts: { id: string; style: string; text: string; textAr: string | null; box: Box | null; look?: TextLook | null }[];
   scale: number; perMm: number | null; slots: Record<string, SlotValue>; rtl: boolean; styles: TextStyle[] | undefined;
+  /** Draw each glow as a see-through PNG behind the text instead of a CSS text-shadow (for the print PDF; see `GlowPicture`). */
+  pictureGlow?: boolean;
 }) {
   const kit = useTextKit(styles);
   if (!kit || !scale) return null;
@@ -104,14 +106,71 @@ export function TextLayer({ texts, scale, perMm, slots, rtl, styles }: {
         const box = { w: b.w * scale, h: b.h * scale };
         const shownPerMm = perMm == null ? null : perMm * scale;
         const f = kit.fit(renderTokens(w.words, slots), box, t, shownPerMm);
+        const glow = glowRadius(f.style, shownPerMm, f.size, f.style.sizePt);
+        const asPicture = pictureGlow && glow > 0;
         return (
           <div key={t.id} dir={w.rtl ? "rtl" : undefined} lang={w.rtl ? "ar" : undefined} aria-hidden
             className={`pointer-events-none absolute flex flex-col justify-center ${justify[f.style.align]}`}
-            style={{ left: b.x * scale, top: b.y * scale, width: box.w, height: box.h, fontFamily: f.family, fontSize: f.size, lineHeight: f.style.lineHeight, color: f.style.color, textAlign: f.style.align, textShadow: glowShadow(f.style, shownPerMm, f.size, f.style.sizePt) }}>
-            {f.lines.map((l, i) => <span key={i} className="block whitespace-pre">{l}</span>)}
+            style={{ left: b.x * scale, top: b.y * scale, width: box.w, height: box.h, fontFamily: f.family, fontSize: f.size, lineHeight: f.style.lineHeight, color: f.style.color, textAlign: f.style.align, textShadow: asPicture ? undefined : glowShadow(f.style, shownPerMm, f.size, f.style.sizePt) }}>
+            {asPicture && <GlowPicture lines={f.lines} font={`${f.size}px ${f.family}`} radius={glow} color={f.style.glowColor} rtl={w.rtl} />}
+            {f.lines.map((l, i) => <span key={i} data-glow-line={asPicture ? "" : undefined} className={`block whitespace-pre ${asPicture ? "relative" : ""}`}>{l}</span>)}
           </div>
         );
       })}
     </>
+  );
+}
+
+/** Device pixels per CSS pixel in a glow picture: the glow is a soft blur, so twice the layout size is plenty. */
+const GLOW_DENSITY = 2;
+
+/**
+ * A text's glow as a lossless see-through PNG behind its lines. Chrome prints a CSS text-shadow as a solid block of
+ * the glow colour under a luminosity soft mask, and some PDF viewers (Apple's Preview and PDFKit among them) drop
+ * that mask and show a solid box. A PNG with its own alpha prints as an image with an /SMask, which they draw
+ * correctly. It matches `glowShadow`: two shadows of the glow colour, blur `radius` then `radius / 2`.
+ * It marks itself `data-glow="pending"` until drawn, so the print page waits for it.
+ */
+function GlowPicture({ lines, font, radius, color, rtl }: { lines: string[]; font: string; radius: number; color: string; rtl: boolean }) {
+  const ref = useRef<HTMLImageElement>(null);
+  const [art, setArt] = useState<{ src: string; key: string } | null>(null);
+  const pad = Math.ceil(radius * 3);
+  const key = `${lines.join("\n")}|${font}|${radius}|${color}|${rtl}`;
+  useLayoutEffect(() => {
+    const host = ref.current?.parentElement;
+    if (!host) return;
+    const spans = [...host.querySelectorAll<HTMLElement>("[data-glow-line]")];
+    const w = host.offsetWidth + pad * 2, h = host.offsetHeight + pad * 2;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(w * GLOW_DENSITY);
+    canvas.height = Math.ceil(h * GLOW_DENSITY);
+    const ctx = canvas.getContext("2d");
+    if (!ctx || !spans.length) return;
+    ctx.scale(GLOW_DENSITY, GLOW_DENSITY);
+    ctx.font = font;
+    ctx.direction = rtl ? "rtl" : "ltr";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    // The letters are drawn off the canvas and only their shadow is shifted onto it, so the picture holds the glow alone.
+    const away = w + radius * 4;
+    ctx.fillStyle = "#000";
+    ctx.shadowColor = color;
+    ctx.shadowOffsetX = away * GLOW_DENSITY;
+    for (const blur of [radius, radius / 2]) {
+      ctx.shadowBlur = blur * GLOW_DENSITY;
+      spans.forEach((span, i) => {
+        const line = lines[i] ?? span.textContent ?? "";
+        const m = ctx.measureText(line);
+        // CSS centres the font's ascent + descent in each line box (half-leading); the canvas reports the same metrics.
+        const base = span.offsetTop + (span.offsetHeight - (m.fontBoundingBoxAscent + m.fontBoundingBoxDescent)) / 2 + m.fontBoundingBoxAscent;
+        ctx.fillText(line, pad + span.offsetLeft - away, pad + base);
+      });
+    }
+    setArt({ src: canvas.toDataURL("image/png"), key });
+  }, [key, pad, lines, font, radius, color, rtl]);
+  const drawn = art?.key === key;
+  return (
+    <img ref={ref} src={drawn ? art.src : undefined} alt="" data-glow={drawn ? "done" : "pending"}
+      className="absolute max-w-none" style={{ left: -pad, top: -pad, width: `calc(100% + ${pad * 2}px)`, height: `calc(100% + ${pad * 2}px)`, visibility: drawn ? "visible" : "hidden" }} />
   );
 }
