@@ -120,6 +120,13 @@ describe("order flow: sheets, gate 1 and generation per character", () => {
     expect(book.slots.hero).toEqual({ name: "Omar", gender: "boy" });
     expect(book.slots.pal).toEqual({ name: "Sami", gender: "boy" });
 
+    // A page the order hides is left out of its book, with its text.
+    await db.update(orders).set({ hiddenPages: [2] }).where(eq(orders.id, o.id));
+    const trimmed = await orderBook(db, o.id);
+    expect(trimmed.pages.map((p) => p.number)).toEqual([1]);
+    expect(trimmed.texts.every((t) => trimmed.pages.some((p) => p.id === t.pageId))).toBe(true);
+    await db.update(orders).set({ hiddenPages: null }).where(eq(orders.id, o.id));
+
     // A result for a scene the order does not link (e.g. one from an older story version) is history: it does not set the status.
     const before = (await db.select().from(orders).where(eq(orders.id, o.id)))[0]!.status;
     await markSceneError(db, o.id, `${storyId}-v1-p2`, "not in this order");

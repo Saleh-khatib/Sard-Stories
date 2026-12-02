@@ -73,6 +73,11 @@ export const orders = sqliteTable("orders", {
    * Sister (for a family without that member). Null or empty: every character is itself or kept as drawn.
    */
   standIns: text("stand_ins", { mode: "json" }).$type<Record<string, string> | null>(),
+  /**
+   * Story page numbers left out of this order's book (a page the customer does not want, such as a duplicate scene).
+   * Null or empty: every page of the story version is in the book.
+   */
+  hiddenPages: text("hidden_pages", { mode: "json" }).$type<number[] | null>(),
 });
 
 export interface SheetRef {

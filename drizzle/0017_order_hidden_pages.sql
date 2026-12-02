@@ -1,0 +1,1 @@
+ALTER TABLE `orders` ADD `hidden_pages` text;

@@ -9,7 +9,8 @@ export type OrderBook = Preview & { slots: Record<string, SlotValue> };
 
 /**
  * An order's book to flip through: the story version it was made from, with each page the order made replaced by its
- * latest finished picture (pages it did not need stay as drawn), and the text read with the order's names.
+ * latest finished picture (pages it did not need stay as drawn), and the text read with the order's names. Pages the
+ * order hides are left out.
  */
 export async function orderBook(db: Db, orderId: string): Promise<OrderBook> {
   const [o] = await db.select().from(orders).where(eq(orders.id, orderId)).limit(1);
@@ -35,5 +36,9 @@ export async function orderBook(db: Db, orderId: string): Promise<OrderBook> {
   for (const c of base.characters) slots[c.tag] = { name: c.name, gender: c.gender ?? c.allowedGenders[0] ?? "boy" };
   for (const p of await db.select().from(childProfiles).where(eq(childProfiles.orderId, orderId))) slots[p.slotKey] = { name: p.name, gender: p.gender, ...(p.fullName ? { fullName: p.fullName } : {}) };
 
-  return { ...base, name: o.name, pages: base.pages.map((p) => { const path = made.get(p.number); return path ? { ...p, url: urlOf(path) } : p; }), slots };
+  // Pages the order leaves out (orders.hiddenPages) go, with their text.
+  const hidden = new Set(o.hiddenPages ?? []);
+  const pages = base.pages.filter((p) => !hidden.has(p.number));
+  const kept = new Set(pages.map((p) => p.id));
+  return { ...base, name: o.name, pages: pages.map((p) => { const path = made.get(p.number); return path ? { ...p, url: urlOf(path) } : p; }), texts: base.texts.filter((t) => kept.has(t.pageId)), slots };
 }
