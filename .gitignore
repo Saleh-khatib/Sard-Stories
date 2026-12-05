@@ -48,3 +48,4 @@ test-data/*.zip
 storage/*.sqlite.bak*
 storage/app.sqlite.before-*
 out/
+storage/incoming/

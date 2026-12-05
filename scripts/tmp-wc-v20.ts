@@ -11,10 +11,10 @@ import { publish } from "../src/stories/versions";
 import { loadSettings } from "../src/settings/load";
 
 const [list, note] = process.argv.slice(2) as [string, string];
-const storyId = "world-cup-dream-68e198";
+const storyId = process.env.STORY ?? "world-cup-dream-68e198";
 const db = await getDb();
 const settings = await loadSettings(db);
-const ctx = { db, settings, actor: "claude (Ayah fixes)" };
+const ctx = { db, settings, actor: process.env.ACTOR ?? "claude (Ayah fixes)" };
 for (const item of list.split(";").filter(Boolean)) {
   const [n, path] = item.split("=") as [string, string];
   const [p] = await db.select().from(storyPages).where(and(eq(storyPages.storyId, storyId), eq(storyPages.number, Number(n))));
