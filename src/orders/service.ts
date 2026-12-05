@@ -15,6 +15,7 @@ import { buildCharacterSheet, type FeatureCard } from "../pipeline/sheet";
 import { limiter, type Schedule } from "../pipeline/studio";
 import { ValidationError } from "../server/scenes";
 import type { M1Settings } from "../settings/schema";
+import { cloneFile } from "../storage/files";
 
 export const STORAGE_ROOT = process.env.STORAGE_ROOT ?? "storage";
 
@@ -324,7 +325,9 @@ export async function runSceneForOrder(a: { db: Db; client: GoogleGenAI; setting
   const dir = join(root, "orders", orderId, "scenes");
   await mkdir(dir, { recursive: true });
   const path = join(dir, `${sceneId}.png`);
-  await writeFile(path, outcome.image);
+  // A page the order leaves as drawn is a clone of the story's page: identical bytes, no extra space.
+  if (outcome.image.equals(original)) await cloneFile(scene.originalPath, path);
+  else await writeFile(path, outcome.image);
   await db.insert(sceneResults).values({ orderId, sceneId, status: outcome.status === "done" ? "done" : "flagged", path, flaggedInstances: outcome.flagged, costUsd: outcome.costUsd, outsideUnionIdentical: outcome.outsideUnionIdentical, createdAt: new Date().toISOString() });
   await refreshOrder(db, orderId);
   return outcome;

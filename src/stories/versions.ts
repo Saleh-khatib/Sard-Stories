@@ -1,11 +1,12 @@
 import { and, desc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import sharp from "sharp";
 import type { Db } from "../db/client";
 import { castMembers, headDetections, instances, orders, sceneRenders, scenes, stories, storyPages, storyTexts, storyVersions } from "../db/schema";
 import { STORAGE_ROOT } from "../orders/service";
+import { cloneFile } from "../storage/files";
 import type { M1Settings } from "../settings/schema";
 import { textCheck } from "../server/fonts";
 import { ValidationError, createScene, scenesRoot } from "../server/scenes";
@@ -53,7 +54,7 @@ async function copyInto(dir: string, files: Record<string, string>) {
   for (const [rel, src] of Object.entries(files)) {
     const to = join(dir, rel);
     await mkdir(dirname(to), { recursive: true });
-    await copyFile(src, to);
+    await cloneFile(src, to); // a clone: unchanged pages cost no space in each new version
   }
 }
 
@@ -171,7 +172,7 @@ export async function scenesForVersion(db: Db, storyId: string, n: number): Prom
  * Replace a story's working copy with a snapshot (restore), or fill a new story from one (duplicate).
  * `source` says where each asset of the snapshot is on disk.
  */
-async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source: (rel: string) => string): Promise<void> {
+export async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source: (rel: string) => string): Promise<void> {
   const { db } = ctx;
   const keepPages = new Set(snap.pages.map((p) => p.id));
   const oldPages = await db.select().from(storyPages).where(eq(storyPages.storyId, storyId));
@@ -201,7 +202,7 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
   for (const p of snap.pages) {
     const old = oldPages.find((x) => x.id === p.id);
     const imagePath = old?.imagePath ?? join(pagesDir, `p${String(p.number).padStart(3, "0")}.png`);
-    await copyFile(source(p.image), imagePath);
+    if (source(p.image) !== imagePath) await cloneFile(source(p.image), imagePath);
     const row = { storyId, number: p.number, imagePath, width: p.width, height: p.height, noCharacters: p.noCharacters, layout: p.layout };
     await db.insert(storyPages).values({ id: p.id, ...row }).onConflictDoUpdate({ target: storyPages.id, set: row });
   }
@@ -225,16 +226,16 @@ async function loadIntoWorking(ctx: Ctx, storyId: string, snap: Snapshot, source
     const zones = snap.zones.filter((z) => z.pageId === p.id);
     let [scene] = await db.select().from(scenes).where(and(eq(scenes.storyPageId, p.id), isNull(scenes.storyVersionId))).limit(1);
     const bytes = await readFile(source(p.image));
-    if (!scene && zones.length) scene = await createScene(db, { name: `${snap.name} · page ${p.number}`, data: bytes, root: ctx.root, storyPageId: p.id });
+    if (!scene && zones.length) scene = await createScene(db, { name: `${snap.name} · page ${p.number}`, data: bytes, from: source(p.image), root: ctx.root, storyPageId: p.id });
     if (!scene) continue;
     const meta = await sharp(bytes).metadata();
-    await writeFile(scene.originalPath, bytes);
+    if (source(p.image) !== scene.originalPath) await cloneFile(source(p.image), scene.originalPath);
     await db.update(scenes).set({ width: meta.width ?? p.width, height: meta.height ?? p.height }).where(eq(scenes.id, scene.id));
     const maskDir = join(scenesRoot(ctx.root), scene.id, "masks");
     await mkdir(maskDir, { recursive: true });
     for (const [i, z] of zones.entries()) {
       const maskPath = join(maskDir, `${z.id}.png`);
-      await copyFile(source(z.mask), maskPath);
+      await cloneFile(source(z.mask), maskPath);
       const row = { sceneId: scene.id, kind: z.kind, slotKey: z.slotKey, ageStage: z.ageStage, view: z.view, maskPath, originalWords: z.originalWords, newWordsTemplate: z.newWordsTemplate, sortOrder: i, castId: z.characterId, anchor: z.anchor, visibleFeatures: z.visibleFeatures };
       await db.insert(instances).values({ id: z.id, ...row }).onConflictDoUpdate({ target: instances.id, set: row });
     }

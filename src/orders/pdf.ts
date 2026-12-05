@@ -8,6 +8,8 @@ import { STORAGE_ROOT } from "./service";
 import { ValidationError } from "../server/scenes";
 import { bookPages, coverPages, widthMmOf } from "../stories/book";
 import { orderBook } from "./book";
+import { loadSettings } from "../settings/load";
+import { removeOlderPdfs, trimAttempts } from "./trim";
 
 export type PageDpi = { page: string; dpi: number };
 export type BookPdf = { path: string; bytes: number; pages: number; dpi: PageDpi[]; lowest: PageDpi | null };
@@ -65,6 +67,10 @@ export async function exportBookPdf(db: Db, orderId: string, baseUrl: string, op
       await rm(tmp, { force: true });
       throw e;
     }
+    // Free disk space now that the book is built (Settings > Orders > Disk space).
+    const { orders: os } = await loadSettings(db);
+    if (os.keepOnlyLatestPdf) await removeOlderPdfs(path);
+    if (os.trimAttemptsAfterPdf) await trimAttempts(db, orderId);
     const dpi = await bookDpi(db, orderId);
     const lowest = dpi.reduce<PageDpi | null>((m, d) => (!m || d.dpi < m.dpi ? d : m), null);
     return { path, bytes: (await stat(path)).size, pages, dpi, lowest };

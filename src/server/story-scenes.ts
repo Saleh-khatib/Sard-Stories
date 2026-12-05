@@ -108,7 +108,7 @@ export async function openStoryPage(db: Db, settings: M1Settings, pageId: string
   const [existing] = await db.select().from(scenes).where(eq(scenes.storyPageId, pageId)).limit(1);
   if (existing) return { sceneId: existing.id, created: false, added: 0, skipped: [] as Skipped[] };
   const [story] = await db.select().from(stories).where(eq(stories.id, page.storyId)).limit(1);
-  const scene = await createScene(db, { name: `${story?.name ?? "Story"} · page ${page.number}`, data: await readFile(page.imagePath), root, storyPageId: page.id });
+  const scene = await createScene(db, { name: `${story?.name ?? "Story"} · page ${page.number}`, data: await readFile(page.imagePath), from: page.imagePath, root, storyPageId: page.id });
   const r = await importCastHeads(db, settings, scene.id, root);
   return { sceneId: scene.id, created: true, ...r };
 }

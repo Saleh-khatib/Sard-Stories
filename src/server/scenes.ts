@@ -10,6 +10,7 @@ import { binaryBBox, readMaskBinary } from "../pipeline/maskops";
 import { chooseOutputSize } from "../pipeline/size";
 import { STORAGE_ROOT } from "../orders/service";
 import type { M1Settings, OutputSize } from "../settings/schema";
+import { cloneFile } from "../storage/files";
 
 export class ValidationError extends Error {
   constructor(message: string, public status = 422) {
@@ -29,7 +30,7 @@ export function fileUrl(path: string): string | null {
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 32) || "scene";
 
 /** Originals must stay lossless, so only PNG is accepted and its bytes are stored unchanged. */
-export async function createScene(db: Db, a: { name: string; data: Buffer; root?: string; storyPageId?: string }): Promise<typeof scenes.$inferSelect> {
+export async function createScene(db: Db, a: { name: string; data: Buffer; root?: string; storyPageId?: string; from?: string }): Promise<typeof scenes.$inferSelect> {
   const name = a.name.trim();
   if (!name) throw new ValidationError("Give the scene a name", 400);
   let meta;
@@ -45,7 +46,9 @@ export async function createScene(db: Db, a: { name: string; data: Buffer; root?
   const dir = join(scenesRoot(a.root), id);
   await mkdir(join(dir, "masks"), { recursive: true });
   const originalPath = join(dir, "original.png");
-  await writeFile(originalPath, a.data);
+  // `from`: the file `data` was read from (a story page). Cloned, so the scene's copy takes no extra space.
+  if (a.from) await cloneFile(a.from, originalPath);
+  else await writeFile(originalPath, a.data);
   const [row] = await db.insert(scenes).values({ id, name, originalPath, width: meta.width, height: meta.height, createdAt: new Date().toISOString(), storyPageId: a.storyPageId ?? null }).returning();
   return row as typeof scenes.$inferSelect;
 }

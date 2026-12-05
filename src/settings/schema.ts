@@ -384,6 +384,10 @@ export const OrdersSchema = z.object({
   photoFaceCheck: z.boolean().default(true),
   // Added to an order's estimate for automatic retries of failed candidates.
   estimateRetryPct: z.number().min(0).default(30),
+  // Disk space. After a book PDF is built: delete the order's older book PDFs, and the image files of attempts that
+  // were not chosen (their database records stay).
+  keepOnlyLatestPdf: z.boolean().default(true),
+  trimAttemptsAfterPdf: z.boolean().default(true),
 });
 
 export const M1SettingsSchema = z.object({

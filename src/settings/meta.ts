@@ -15,7 +15,7 @@ export const TAB_META: Record<SettingsTab, { label: string; intro: string }> = {
   masking: { label: "Masking & Cast", intro: "Compositing, the local masking service, head detection and Cast matching." },
   qa: { label: "Quality checks", intro: "Thresholds an edit must pass before it is used. Art text also needs an exact OCR read-back, always." },
   queue: { label: "Queue", intro: "How rendering jobs are queued." },
-  orders: { label: "Orders", intro: "The checks on a new order's photos, and what its estimate allows for." },
+  orders: { label: "Orders", intro: "The checks on a new order's photos, what its estimate allows for, and what is kept on disk once its book is built." },
   prompts: { label: "Prompts", intro: "The text sent to the models. Words in {braces} are filled in for each order." },
   stories: { label: "Stories", intro: "The choices the Create Story wizard offers for a story's settings." },
   text: { label: "Text styles", intro: "How story text is set in print. Sizes are in points on the printed page; a text that overflows its box shrinks down to its smallest size, and below it the page is flagged." },
@@ -147,6 +147,8 @@ export const FIELD_META: Record<string, FieldMeta> = {
   "orders.photoSharpnessMin": { label: "Sharpness from", hint: "Edge contrast; below this the photo is called blurry. A sharp phone photo measured 96, a slightly blurred one 42.", section: "Photo check" },
   "orders.photoFaceCheck": { label: "Look for the face", hint: "Uses the local masking service; warns when it finds no face or more than one.", section: "Photo check" },
   "orders.estimateRetryPct": { label: "Allowance for retries", unit: "%", hint: "Added to each order's estimate for candidates that fail QA and run again.", section: "Estimate" },
+  "orders.keepOnlyLatestPdf": { label: "Keep only the latest PDF", hint: "When a book PDF is built, the order's older book PDFs are deleted.", section: "Disk space" },
+  "orders.trimAttemptsAfterPdf": { label: "Remove rejected attempt images", hint: "When a book PDF is built, the pictures of attempts that were not chosen are deleted. Their records (scores, cost, prompt) stay.", section: "Disk space" },
 
   "stories.artStyles": { label: "Art styles" },
   "stories.ageRanges": { label: "Age ranges", hint: "From-to in years, for example 3-5." },
